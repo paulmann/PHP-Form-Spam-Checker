@@ -1,4 +1,4 @@
-# PHP Form Spam Checker 2.2.0
+# PHP Form Spam Checker 2.3.0
 
 > **阅读语言：** [English](README.md) · [Русский](README.ru.md) · [Español](README.es.md) · [Deutsch](README.de.md) · 中文 · [हिन्दी](README.hi.md)
 
@@ -17,8 +17,8 @@
 
 [**Wiki**](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) · [**文档**](https://github.com/paulmann/PHP-Form-Spam-Checker/tree/main/docs) · [**发布**](https://github.com/paulmann/PHP-Form-Spam-Checker/releases) · [**更新日志**](CHANGELOG.md) · [**问题**](https://github.com/paulmann/PHP-Form-Spam-Checker/issues) · [**安全**](SECURITY.md) · [**面向 Agent**](AGENTS.md) · [**俄语版**](README.ru.md)
 
-> **文档状态。** 本 README 中的统计数字取自 2026-11-06 的仓库树
-> （版本 2.2.0）；每个数字旁边都注明了生成它的命令。长篇指南位于
+> **文档状态。** 本 README 中的统计数字取自 2026-12-11 的仓库树
+> （版本 2.3.0）；每个数字旁边都注明了生成它的命令。长篇指南位于
 > [Wiki](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) 和 `docs/`；
 > 面向 Agent 的非交互式契约见 [`AGENTS.md`](AGENTS.md)。
 
@@ -26,6 +26,7 @@
 
 ## 目录
 
+- [2.3.0 有哪些变化](#230-有哪些变化)
 - [2.2.0 有哪些变化](#220-有哪些变化)
 - [2.1.2 有哪些变化](#212-有哪些变化)
 - [2.1 有哪些变化](#21-有哪些变化)
@@ -35,11 +36,11 @@
 - [数字一览](#数字一览)
 - [环境要求](#环境要求)
 - [安装](#安装)
-- [快速开始：普通 PHP 表单](#快速开始：普通-php-表单)
-- [WAF（HTTP 防火墙）](#waf（http-防火墙）)
+- [快速开始：普通 PHP 表单](#快速开始普通-php-表单)
+- [WAF（HTTP 防火墙）](#wafhttp-防火墙)
 - [AbuseIPDB 配置](#abuseipdb-配置)
 - [Fail2Ban 与自动封禁](#fail2ban-与自动封禁)
-- [DNSBL、SPF、DMARC、DKIM](#dnsbl、spf、dmarc、dkim)
+- [DNSBL、SPF、DMARC、DKIM](#dnsblspfdmarcdkim)
 - [贝叶斯分类器](#贝叶斯分类器)
 - [行为层](#行为层)
 - [集成方式](#集成方式)
@@ -49,10 +50,35 @@
 - [迁移与兼容性](#迁移与兼容性)
 - [安全](#安全)
 - [文档索引](#文档索引)
-- [帮助项目——靠证据，而非刷热度](#帮助项目靠证据，而非刷热度)
+- [帮助项目——靠证据，而非刷热度](#帮助项目靠证据而非刷热度)
 - [许可证](#许可证)
 
 ---
+
+## 2.3.0 有哪些变化
+
+2.3 把**攻击**与**技术性拒绝**分开：WAF 无法扫描的请求会被拒绝，但不会被封禁。
+
+- **过大的请求体不再封禁客户端。** `protocol` 规则把超过 `waf.max_body_bytes`
+  的请求体当作硬性命中，而 guard 会把每次硬性拦截都上报给 Fail2Ban——在 WAF
+  文本预算为 1 MiB 的表单上附加一个 3 MB 文件，就会把办公室的公网 IP 封禁一天。
+  现在 guard 返回 `413 Payload Too Large`，在消息中说明所配置的上限，带上
+  `X-WAF: rejected`，并且不写入 `PHPFSC BAN` 行。
+- **区别体现在命中和判定上。** `WafFinding::$escalate`（默认 `true`）把命中
+  标记为可上报；只有可升级的命中才会进入 Fail2Ban 或应用层自动封禁，
+  `WafVerdict::escalates()` 与 `WafVerdict::isReject()` 在判定层面给出同一
+  区分。`WafFinding::$code` 标明拒绝类型，此处为
+  `WafFinding::CODE_BODY_TOO_LARGE`。
+- **WAF 不检查 multipart 上传的大小。** 文件字节本来就不做特征扫描，因此
+  `waf.max_body_bytes` 仍只是内容规则所读取文本的预算（1–4 MiB 足够）；
+  传输上限由 nginx `client_max_body_size` 和 PHP `post_max_size` /
+  `upload_max_filesize` 负责。
+- **各项上限有了明确的顺序：** nginx `client_max_body_size` ≥ PHP
+  `post_max_size` > `upload_max_filesize`，而 WAF 预算保持较小，因为它只
+  限制被扫描的文本。谁拒绝什么的对照表见
+  [docs/WAF.md](docs/WAF.md#size-limits--who-rejects-what)。
+
+参见 [docs/WAF.md](docs/WAF.md) 和 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 2.2.0 有哪些变化
 
@@ -182,15 +208,15 @@ flowchart TD
 
 ## 数字一览
 
-数字取自 2026-11-06、提交 `eed037b` 的仓库树；每项数字都注明了生成它的命令。
+数字取自 2026-12-11、提交 `30d4e14` 的仓库树；每项数字都注明了生成它的命令。
 
 | 维度 | 数量 | 统计来源 |
 |---|---|---|
-| PHP 源文件 / 行数 | 96 / 13,011 | `find src -name '*.php'` 以及 `src/` 上的 `wc -l` |
+| PHP 源文件 / 行数 | 96 / 13,128 | `find src -name '*.php'` 以及 `src/` 上的 `wc -l` |
 | 流水线检查 | 20 | `src/Check/` 下的文件数减去 `SpamCheckInterface.php` |
 | WAF 规则 | 9 | `src/Waf/Rules/` 下的文件数 |
-| 测试方法 | 622 | `tests/` 下 `public function test` 声明数 |
-| 测试套件 | 626 个测试 / 2,435 条断言 | 2026-11-06 运行 `php vendor/bin/phpunit`（PHPUnit 13.4.5） |
+| 测试方法 | 628 | `tests/` 下 `public function test` 声明数 |
+| 测试套件 | 632 个测试 / 2,458 条断言 | 2026-12-11 运行 `php vendor/bin/phpunit`（PHPUnit 13.4.5） |
 | 英文文档页 | 7 | `docs/*.md`，不含 `*.ru.md` |
 | 运行时 Composer 依赖 | 0 | `composer.json` 中的 `require`（仅 PHP 扩展） |
 | 支持的 PHP | 8.5+ | `composer.json` 的 `require.php`；CI 矩阵 `8.5.12` 和 `8.5` |
@@ -267,7 +293,7 @@ WAF 在应用之前检查每个 HTTP 请求：方法、URI、查询串、表单�
 |---|---|
 | `off` | 不做任何检查 |
 | `monitor` | 计算并记录判定；所有请求都放行 |
-| `block` | 被拦截的请求会收到响应（默认 `403`，带 `X-WAF: blocked`） |
+| `block` | 被拦截的请求会收到响应（默认 `403`，带 `X-WAF: blocked`）；超过 `waf.max_body_bytes` 的请求体是 `413` 拒绝（`X-WAF: rejected`），不是封禁 |
 
 ```php
 // config/spam.php
@@ -356,7 +382,8 @@ AbuseIPDB——见 [SECURITY.md](SECURITY.md#network-egress)。
 
 ## Fail2Ban 与自动封禁
 
-硬性垃圾判定和 WAF 拦截可以交给防火墙：
+硬性垃圾判定和带攻击特征的 WAF 拦截可以交给防火墙——技术性拒绝（请求体过大）
+从不上报：
 
 - `fail2ban.enabled` 会为每个事件向 `fail2ban.log_path` 追加一行：
   `PHPFSC BAN ip=<ip> site=<host> form=<form> score=<n> reason=<token>`；

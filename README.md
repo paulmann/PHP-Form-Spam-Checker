@@ -1,4 +1,4 @@
-# PHP Form Spam Checker 2.2.0
+# PHP Form Spam Checker 2.3.0
 
 > **Read in:** English · [Русский](README.ru.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [中文](README.zh.md) · [हिन्दी](README.hi.md)
 
@@ -19,7 +19,7 @@ with which scores, and why.
 [**Wiki**](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) · [**Docs**](https://github.com/paulmann/PHP-Form-Spam-Checker/tree/main/docs) · [**Releases**](https://github.com/paulmann/PHP-Form-Spam-Checker/releases) · [**Changelog**](CHANGELOG.md) · [**Issues**](https://github.com/paulmann/PHP-Form-Spam-Checker/issues) · [**Security**](SECURITY.md) · [**For agents**](AGENTS.md) · [**Русская версия**](README.ru.md)
 
 > **Documentation status.** The counts in this README were measured from the
-> repository tree on 2026-11-06 (version 2.2.0); the command that produced each
+> repository tree on 2026-12-11 (version 2.3.0); the command that produced each
 > figure is named beside it. Long-form guides live in the
 > [Wiki](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) and in `docs/`;
 > the non-interactive contract for agents is [`AGENTS.md`](AGENTS.md).
@@ -28,6 +28,7 @@ with which scores, and why.
 
 ## Contents
 
+- [What changed in 2.3.0](#what-changed-in-230)
 - [What changed in 2.2.0](#what-changed-in-220)
 - [What changed in 2.1.2](#what-changed-in-212)
 - [What changed in 2.1](#what-changed-in-21)
@@ -55,6 +56,34 @@ with which scores, and why.
 - [License](#license)
 
 ---
+
+## What changed in 2.3.0
+
+2.3 separates **abuse** from a **technical reject**: a request the WAF cannot
+scan is refused, never banned.
+
+- **An oversized body no longer bans the client.** The `protocol` rule treated a
+  body above `waf.max_body_bytes` as a hard finding, and the guard reported every
+  hard block to Fail2Ban — one 3 MB attachment to a form whose WAF text budget is
+  1 MiB banned the office's public IP for a day. The guard now answers
+  `413 Payload Too Large` with the configured limit in the message and the header
+  `X-WAF: rejected`, and writes no `PHPFSC BAN` line.
+- **Findings and verdicts carry the distinction.** `WafFinding::$escalate`
+  (default `true`) marks a finding as reportable, and only escalating findings
+  reach Fail2Ban or the application auto-ban; `WafVerdict::escalates()` and
+  `WafVerdict::isReject()` expose the same distinction at verdict level, and
+  `WafFinding::$code` names the reject kind — `WafFinding::CODE_BODY_TOO_LARGE`
+  for this one.
+- **Multipart uploads are not size-checked by the WAF.** File bytes were never
+  pattern-scanned, so `waf.max_body_bytes` stays a budget for the text the
+  content rules read (1–4 MiB is enough); the transport limit belongs to nginx
+  `client_max_body_size` and PHP `post_max_size` / `upload_max_filesize`.
+- **The limits have a documented order:** nginx `client_max_body_size` ≥ PHP
+  `post_max_size` > `upload_max_filesize`, and the WAF budget stays small because
+  it bounds only the text that is scanned. The table of who rejects what is in
+  [docs/WAF.md](docs/WAF.md#size-limits--who-rejects-what).
+
+See [docs/WAF.md](docs/WAF.md) and [CHANGELOG.md](CHANGELOG.md).
 
 ## What changed in 2.2.0
 
@@ -190,16 +219,16 @@ yet — see [docs/CHECKS.md](docs/CHECKS.md#dkim).
 
 ## By the numbers
 
-Measured from the repository tree on 2026-11-06 at commit `eed037b`; each figure
+Measured from the repository tree on 2026-12-11 at commit `30d4e14`; each figure
 names the command that produced it.
 
 | Surface | Count | Measured from |
 |---|---|---|
-| PHP source files / lines | 96 / 13,011 | `find src -name '*.php'` and `wc -l` over `src/` |
+| PHP source files / lines | 96 / 13,128 | `find src -name '*.php'` and `wc -l` over `src/` |
 | Pipeline checks | 20 | files in `src/Check/` minus `SpamCheckInterface.php` |
 | WAF rules | 9 | files in `src/Waf/Rules/` |
-| Test methods | 622 | `public function test` declarations under `tests/` |
-| Test suite | 626 tests / 2,435 assertions | `php vendor/bin/phpunit` on 2026-11-06 (PHPUnit 13.4.5) |
+| Test methods | 628 | `public function test` declarations under `tests/` |
+| Test suite | 632 tests / 2,458 assertions | `php vendor/bin/phpunit` on 2026-12-11 (PHPUnit 13.4.5) |
 | English documentation pages | 7 | `docs/*.md` excluding `*.ru.md` |
 | Runtime Composer dependencies | 0 | `require` in `composer.json` (PHP extensions only) |
 | Supported PHP | 8.5+ | `require.php` in `composer.json`; CI matrix `8.5.12` and `8.5` |
@@ -277,7 +306,7 @@ form fields, cookies, headers and the raw body. It is **off by default**.
 |---|---|
 | `off` | nothing is inspected |
 | `monitor` | verdict is computed and logged; every request passes |
-| `block` | a blocked request is answered (`403` by default, `X-WAF: blocked`) |
+| `block` | a blocked request is answered (`403` by default, `X-WAF: blocked`); a body above `waf.max_body_bytes` is a `413` reject (`X-WAF: rejected`), never a ban |
 
 ```php
 // config/spam.php
@@ -368,7 +397,8 @@ Runnable wiring example: [examples/abuseipdb.php](examples/abuseipdb.php).
 
 ## Fail2Ban and auto-ban
 
-Hard-spam verdicts and WAF blocks can be handed to the firewall:
+Hard-spam verdicts and WAF blocks caused by abuse can be handed to the firewall
+— a technical reject (an oversized body) is never reported:
 
 - `fail2ban.enabled` appends one line per event to `fail2ban.log_path`:
   `PHPFSC BAN ip=<ip> site=<host> form=<form> score=<n> reason=<token>`;

@@ -1,4 +1,4 @@
-# PHP Form Spam Checker 2.2.0
+# PHP Form Spam Checker 2.3.0
 
 > **पढ़ें:** [English](README.md) · [Русский](README.ru.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [中文](README.zh.md) · हिन्दी
 
@@ -18,7 +18,7 @@
 
 [**Wiki**](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) · [**दस्तावेज़**](https://github.com/paulmann/PHP-Form-Spam-Checker/tree/main/docs) · [**रिलीज़**](https://github.com/paulmann/PHP-Form-Spam-Checker/releases) · [**चेंजलॉग**](CHANGELOG.md) · [**Issues**](https://github.com/paulmann/PHP-Form-Spam-Checker/issues) · [**सुरक्षा**](SECURITY.md) · [**एजेंट के लिए**](AGENTS.md) · [**Русская версия**](README.ru.md)
 
-> **दस्तावेज़ीकरण की स्थिति।** इस README के आँकड़े 2026-11-06 (संस्करण 2.2.0) को
+> **दस्तावेज़ीकरण की स्थिति।** इस README के आँकड़े 2026-12-11 (संस्करण 2.3.0) को
 > रिपॉज़िटरी ट्री से मापे गए थे; हर आँकड़े के पास वह कमांड लिखी है जिसने उसे
 > निकाला। विस्तृत मार्गदर्शिकाएँ
 > [Wiki](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) और `docs/` में हैं;
@@ -28,6 +28,7 @@
 
 ## विषय-सूची
 
+- [2.3.0 में क्या बदला](#230-में-क्या-बदला)
 - [2.2.0 में क्या बदला](#220-में-क्या-बदला)
 - [2.1.2 में क्या बदला](#212-में-क्या-बदला)
 - [2.1 में क्या बदला](#21-में-क्या-बदला)
@@ -55,6 +56,34 @@
 - [लाइसेंस](#लाइसेंस)
 
 ---
+
+## 2.3.0 में क्या बदला
+
+2.3 **हमले** और **तकनीकी अस्वीकृति** को अलग करता है: जिस अनुरोध को WAF स्कैन नहीं
+कर सकता, वह अस्वीकार होता है, पर उसके लिए IP बैन नहीं होता।
+
+- **बहुत बड़ा body अब क्लाइंट को बैन नहीं करता।** `protocol` नियम
+  `waf.max_body_bytes` से बड़े body को hard finding मानता था, और guard हर hard
+  block की सूचना Fail2Ban को देता था — 1 MiB WAF बजट वाले फ़ॉर्म में 3 MB का
+  अटैचमेंट जोड़ने से ऑफ़िस का सार्वजनिक IP एक दिन के लिए बैन हो जाता था। अब guard
+  `413 Payload Too Large` लौटाता है, संदेश में तय सीमा बताता है, `X-WAF: rejected`
+  भेजता है और `PHPFSC BAN` पंक्ति नहीं लिखता।
+- **यह अंतर finding और verdict दोनों में रहता है।** `WafFinding::$escalate`
+  (डिफ़ॉल्ट `true`) किसी finding को रिपोर्ट-योग्य चिह्नित करता है; केवल escalate
+  होने वाली findings Fail2Ban या ऐप-स्तरीय ऑटो-बैन तक पहुँचती हैं, और
+  `WafVerdict::escalates()` / `WafVerdict::isReject()` यही अंतर verdict स्तर पर
+  दिखाते हैं। `WafFinding::$code` अस्वीकृति का प्रकार बताता है — यहाँ
+  `WafFinding::CODE_BODY_TOO_LARGE`।
+- **WAF multipart अपलोड का आकार नहीं जाँचता।** फ़ाइल के बाइट्स पहले भी signature
+  से स्कैन नहीं होते थे, इसलिए `waf.max_body_bytes` केवल उस टेक्स्ट का बजट रहता है
+  जिसे content नियम पढ़ते हैं (1–4 MiB पर्याप्त है); transport सीमा nginx
+  `client_max_body_size` और PHP `post_max_size` / `upload_max_filesize` की है।
+- **सीमाओं का क्रम दस्तावेज़ में है:** nginx `client_max_body_size` ≥ PHP
+  `post_max_size` > `upload_max_filesize`, और WAF बजट छोटा रहता है क्योंकि वह
+  केवल स्कैन होने वाले टेक्स्ट को सीमित करता है। कौन क्या अस्वीकार करता है, इसकी
+  तालिका [docs/WAF.md](docs/WAF.md#size-limits--who-rejects-what) में है।
+
+देखें [docs/WAF.md](docs/WAF.md) और [CHANGELOG.md](CHANGELOG.md)।
 
 ## 2.2.0 में क्या बदला
 
@@ -188,16 +217,16 @@ spam निर्णय पर रन रोक देता है, जिस�
 
 ## आँकड़ों में
 
-2026-11-06 को कमिट `eed037b` पर रिपॉज़िटरी ट्री से मापा गया; हर आँकड़े के साथ वह
+2026-12-11 को कमिट `30d4e14` पर रिपॉज़िटरी ट्री से मापा गया; हर आँकड़े के साथ वह
 कमांड लिखी है जिसने उसे निकाला।
 
 | सतह | संख्या | किससे मापा गया |
 |---|---|---|
-| PHP स्रोत फ़ाइलें / पंक्तियाँ | 96 / 13,011 | `find src -name '*.php'` और `src/` पर `wc -l` |
+| PHP स्रोत फ़ाइलें / पंक्तियाँ | 96 / 13,128 | `find src -name '*.php'` और `src/` पर `wc -l` |
 | पाइपलाइन जाँचें | 20 | `src/Check/` की फ़ाइलें घटाकर `SpamCheckInterface.php` |
 | WAF नियम | 9 | `src/Waf/Rules/` की फ़ाइलें |
-| टेस्ट मेथड | 622 | `tests/` के अंतर्गत `public function test` घोषणाएँ |
-| टेस्ट सूट | 626 टेस्ट / 2,435 assertions | 2026-11-06 को `php vendor/bin/phpunit` (PHPUnit 13.4.5) |
+| टेस्ट मेथड | 628 | `tests/` के अंतर्गत `public function test` घोषणाएँ |
+| टेस्ट सूट | 632 टेस्ट / 2,458 assertions | 2026-12-11 को `php vendor/bin/phpunit` (PHPUnit 13.4.5) |
 | अंग्रेज़ी दस्तावेज़ पृष्ठ | 7 | `docs/*.md` घटाकर `*.ru.md` |
 | रनटाइम Composer निर्भरताएँ | 0 | `composer.json` में `require` (केवल PHP एक्सटेंशन) |
 | समर्थित PHP | 8.5+ | `composer.json` में `require.php`; CI मैट्रिक्स `8.5.12` और `8.5` |
@@ -275,7 +304,7 @@ WAF एप्लिकेशन से पहले हर HTTP अनुरो�
 |---|---|
 | `off` | कुछ भी जाँचा नहीं जाता |
 | `monitor` | निर्णय गणना और लॉग होता है; हर अनुरोध पास होता है |
-| `block` | ब्लॉक किए गए अनुरोध का उत्तर दिया जाता है (`403` डिफ़ॉल्ट, `X-WAF: blocked`) |
+| `block` | ब्लॉक किए गए अनुरोध का उत्तर दिया जाता है (`403` डिफ़ॉल्ट, `X-WAF: blocked`); `waf.max_body_bytes` से बड़ा body `413` अस्वीकृति है (`X-WAF: rejected`), बैन नहीं |
 
 ```php
 // config/spam.php
@@ -365,7 +394,8 @@ AbuseIPDB को भेजा जाता है — [SECURITY.md](SECURITY.md#
 
 ## Fail2Ban और ऑटो-बैन
 
-hard-spam निर्णय और WAF ब्लॉक फ़ायरवॉल को सौंपे जा सकते हैं:
+hard-spam निर्णय और हमले के लक्षण वाले WAF ब्लॉक फ़ायरवॉल को सौंपे जा सकते हैं —
+तकनीकी अस्वीकृति (बहुत बड़ा body) कभी रिपोर्ट नहीं होती:
 
 - `fail2ban.enabled` प्रति घटना एक पंक्ति `fail2ban.log_path` में जोड़ता है:
   `PHPFSC BAN ip=<ip> site=<host> form=<form> score=<n> reason=<token>`;

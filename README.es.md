@@ -1,4 +1,4 @@
-# PHP Form Spam Checker 2.2.0
+# PHP Form Spam Checker 2.3.0
 
 > **Leer en:** [English](README.md) · [Русский](README.ru.md) · Español · [Deutsch](README.de.md) · [中文](README.zh.md) · [हिन्दी](README.hi.md)
 
@@ -19,7 +19,7 @@ comprobaciones se activaron, con qué puntuaciones y por qué.
 [**Wiki**](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) · [**Documentación**](https://github.com/paulmann/PHP-Form-Spam-Checker/tree/main/docs) · [**Versiones**](https://github.com/paulmann/PHP-Form-Spam-Checker/releases) · [**Registro de cambios**](CHANGELOG.md) · [**Incidencias**](https://github.com/paulmann/PHP-Form-Spam-Checker/issues) · [**Seguridad**](SECURITY.md) · [**Para agentes**](AGENTS.md) · [**Versión en ruso**](README.ru.md)
 
 > **Estado de la documentación.** Las cifras de este README se midieron a partir del
-> árbol del repositorio el 2026-11-06 (versión 2.2.0); el comando que produjo cada
+> árbol del repositorio el 2026-12-11 (versión 2.3.0); el comando que produjo cada
 > cifra se indica junto a ella. Las guías extensas están en la
 > [Wiki](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) y en `docs/`;
 > el contrato no interactivo para agentes es [`AGENTS.md`](AGENTS.md).
@@ -28,6 +28,7 @@ comprobaciones se activaron, con qué puntuaciones y por qué.
 
 ## Contenido
 
+- [Novedades de 2.3.0](#novedades-de-230)
 - [Novedades de 2.2.0](#novedades-de-220)
 - [Novedades de 2.1.2](#novedades-de-212)
 - [Novedades de 2.1](#novedades-de-21)
@@ -55,6 +56,35 @@ comprobaciones se activaron, con qué puntuaciones y por qué.
 - [Licencia](#licencia)
 
 ---
+
+## Novedades de 2.3.0
+
+La 2.3 separa el **abuso** de un **rechazo técnico**: una petición que el WAF no
+puede inspeccionar se rechaza, pero no se bloquea.
+
+- **Un cuerpo demasiado grande ya no bloquea al cliente.** La regla `protocol`
+  trataba un cuerpo mayor que `waf.max_body_bytes` como hallazgo firme, y el guard
+  informaba de cada bloqueo firme a Fail2Ban: un adjunto de 3 MB en un formulario
+  con 1 MiB de presupuesto WAF bloqueaba la IP pública de la oficina durante un
+  día. Ahora el guard responde `413 Payload Too Large`, indica el límite
+  configurado en el mensaje, añade `X-WAF: rejected` y no escribe ninguna línea
+  `PHPFSC BAN`.
+- **La distinción viaja en hallazgos y veredictos.** `WafFinding::$escalate`
+  (por defecto `true`) marca un hallazgo como reportable; solo los hallazgos que
+  escalan llegan a Fail2Ban o al autobloqueo, y `WafVerdict::escalates()` /
+  `WafVerdict::isReject()` lo exponen a nivel de veredicto. `WafFinding::$code`
+  nombra el tipo de rechazo: aquí `WafFinding::CODE_BODY_TOO_LARGE`.
+- **El WAF no comprueba el tamaño de las subidas multipart.** Los bytes de los
+  archivos nunca se escaneaban por firmas, así que `waf.max_body_bytes` sigue
+  siendo el presupuesto del texto que leen las reglas de contenido (1–4 MiB
+  bastan); el límite de transporte pertenece a nginx `client_max_body_size` y a
+  PHP `post_max_size` / `upload_max_filesize`.
+- **Los límites tienen un orden documentado:** nginx `client_max_body_size` ≥ PHP
+  `post_max_size` > `upload_max_filesize`, y el presupuesto WAF se mantiene
+  pequeño porque solo acota el texto inspeccionado. La tabla de quién rechaza qué
+  está en [docs/WAF.md](docs/WAF.md#size-limits--who-rejects-what).
+
+Consulta [docs/WAF.md](docs/WAF.md) y [CHANGELOG.md](CHANGELOG.md).
 
 ## Novedades de 2.2.0
 
@@ -193,16 +223,16 @@ del flujo — consulta [docs/CHECKS.md](docs/CHECKS.md#dkim).
 
 ## En cifras
 
-Medido a partir del árbol del repositorio el 2026-11-06 en el commit `eed037b`; cada cifra
+Medido a partir del árbol del repositorio el 2026-12-11 en el commit `30d4e14`; cada cifra
 indica el comando que la generó.
 
 | Superficie | Cantidad | Medido con |
 |---|---|---|
-| Archivos / líneas de código PHP | 96 / 13,011 | `find src -name '*.php'` y `wc -l` sobre `src/` |
+| Archivos / líneas de código PHP | 96 / 13,128 | `find src -name '*.php'` y `wc -l` sobre `src/` |
 | Comprobaciones del flujo | 20 | archivos en `src/Check/` menos `SpamCheckInterface.php` |
 | Reglas WAF | 9 | archivos en `src/Waf/Rules/` |
-| Métodos de prueba | 622 | declaraciones `public function test` en `tests/` |
-| Suite de pruebas | 626 pruebas / 2,435 aserciones | `php vendor/bin/phpunit` el 2026-11-06 (PHPUnit 13.4.5) |
+| Métodos de prueba | 628 | declaraciones `public function test` en `tests/` |
+| Suite de pruebas | 632 pruebas / 2,458 aserciones | `php vendor/bin/phpunit` el 2026-12-11 (PHPUnit 13.4.5) |
 | Páginas de documentación en inglés | 7 | `docs/*.md` excluyendo `*.ru.md` |
 | Dependencias de Composer en tiempo de ejecución | 0 | `require` en `composer.json` (solo extensiones PHP) |
 | PHP compatible | 8.5+ | `require.php` en `composer.json`; matriz de CI `8.5.12` y `8.5` |
@@ -280,7 +310,7 @@ campos del formulario, cookies, cabeceras y el cuerpo sin procesar. Está **desa
 |---|---|
 | `off` | no se inspecciona nada |
 | `monitor` | se calcula y registra el veredicto; todas las peticiones pasan |
-| `block` | una petición bloqueada recibe respuesta (`403` por defecto, `X-WAF: blocked`) |
+| `block` | una petición bloqueada recibe respuesta (`403` por defecto, `X-WAF: blocked`); un cuerpo mayor que `waf.max_body_bytes` es un rechazo `413` (`X-WAF: rejected`), no un bloqueo |
 
 ```php
 // config/spam.php
@@ -370,7 +400,9 @@ Ejemplo de integración ejecutable: [examples/abuseipdb.php](examples/abuseipdb.
 
 ## Fail2Ban y autobloqueo
 
-Los veredictos de spam firme y los bloqueos del WAF pueden entregarse al cortafuegos:
+Los veredictos de spam firme y los bloqueos del WAF por indicios de ataque pueden
+entregarse al cortafuegos; un rechazo técnico (cuerpo demasiado grande) nunca se
+reporta:
 
 - `fail2ban.enabled` añade una línea por evento a `fail2ban.log_path`:
   `PHPFSC BAN ip=<ip> site=<host> form=<form> score=<n> reason=<token>`;
