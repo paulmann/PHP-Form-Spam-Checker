@@ -8,19 +8,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [2.3.0] - 2026-12-11
 
-### Fixed
-
-- **An oversized request body is no longer a bannable offence.** The WAF
-  `protocol` rule flagged a body above `waf.max_body_bytes` as a *hard* finding,
-  and the guard reported every hard block to Fail2Ban. A user attaching a file
-  larger than the text-scan budget (default 1 MiB) therefore took the whole
-  office IP offline. Now an oversized body is a **reject**, not abuse: the
-  guard answers `413 Payload Too Large` naming the limit and never reports the
-  IP to Fail2Ban or the application auto-ban. Multipart uploads are skipped by
-  the size check entirely — file bytes are not pattern-scanned, and their
-  transport limit belongs to nginx `client_max_body_size` and PHP
-  `post_max_size` / `upload_max_filesize`.
-
 ### Added
 
 - `WafFinding::$escalate` — the abuse-vs-reject distinction: an escalating
@@ -31,6 +18,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (`WafFinding::CODE_BODY_TOO_LARGE`).
 - `WafVerdict::escalates()` and `WafVerdict::isReject()` — the verdict-level
   view of the same distinction, consumed by `WafGuard::reportSecurityTools()`.
+
+### Fixed
+
+- **An oversized request body is no longer a bannable offence.** The WAF
+  `protocol` rule flagged a body above `waf.max_body_bytes` as a *hard* finding,
+  and the guard reported every hard block to Fail2Ban. A user attaching a file
+  larger than the text-scan budget (default 1 MiB) therefore took the whole
+  office IP offline. Now an oversized body is a **reject**, not abuse: the
+  guard answers `413 Payload Too Large` (`X-WAF: rejected`) naming the limit and
+  never reports the IP to Fail2Ban or the application auto-ban. Multipart
+  uploads are skipped by the size check entirely — file bytes are not
+  pattern-scanned, and their transport limit belongs to nginx
+  `client_max_body_size` and PHP `post_max_size` / `upload_max_filesize`.
 
 ## [2.2.0] - 2026-11-06
 
