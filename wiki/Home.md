@@ -8,14 +8,21 @@ and why (`README.md`, opening paragraph).
 
 ![PHP Form Spam Checker](https://github.com/paulmann/PHP-Form-Spam-Checker/raw/main/assets/social-preview.png)
 
-The current release is **2.1.2** (2026-11-04, `CHANGELOG.md`, section `[2.1.2]`): it adds the
-Cyrillic name requirement on top of the 2.1 line. Version 2.1 (2026-11-03, section `[2.1.0]`)
-keeps the 2.0 architecture and adds the firewall bridge and deployment hardening:
+The current release is **2.3.0** (2026-12-11, `CHANGELOG.md`, section `[2.3.0]`): an oversized
+request body is now a **reject**, not a bannable offence. Version 2.2 (2026-11-06, section
+`[2.2.0]`) added the registry of rejected (unsent) forms; 2.1 added the firewall bridge and
+deployment hardening:
 
+- **Oversized body is a reject, not a ban** (2.3.0) — a text body above `waf.max_body_bytes` is
+  answered with `413 Payload Too Large` (`X-WAF: rejected`) naming the configured limit and never
+  writes a `PHPFSC BAN` line, so one large attachment can no longer take an office IP offline.
+  Multipart uploads are not size-checked by the WAF: their limit belongs to nginx and PHP.
+- **Registry of rejected forms** (2.2.0) — `RejectedStore` and `bin/rejected-forms` keep a blocked
+  submission (masked unless `--reveal`) so it can be triaged, replayed on the same host or purged.
 - **Cyrillic requirement for names** (`language.require_cyrillic`, 2.1.2) — an opt-in rule, disabled by
   default: configured name fields must contain a Cyrillic letter, a Latin-only name scores `missing_score`
   (60 where it should block), and e-mail, company and free-text fields are never checked.
-- **Fail2Ban bridge** — every hard-spam verdict and every WAF block appends one timestamped
+- **Fail2Ban bridge** — every hard-spam verdict and every escalating WAF block appends one timestamped
   `PHPFSC BAN ip=…` line to a per-site log, ready for a Fail2Ban filter and jail.
 - **Application auto-ban** — the `autoban` check rejects an IP before any other check after N hard
   events inside a window.

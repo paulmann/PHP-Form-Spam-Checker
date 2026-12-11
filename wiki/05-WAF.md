@@ -14,7 +14,7 @@ switching to `block` is a deliberate, reviewed step (`docs/WAF.md`).
 |---|---|
 | `off` | nothing is inspected |
 | `monitor` | the verdict is computed and logged through `error_log()`; every request passes |
-| `block` | a blocked request is answered (`waf.block_status`, default 403, header `X-WAF: blocked`) |
+| `block` | a blocked request is answered (`waf.block_status`, default 403, header `X-WAF: blocked`); a body above `waf.max_body_bytes` is a `413` reject (`X-WAF: rejected`), never a ban |
 
 Table: `README.md`, section WAF, and `docs/WAF.md`, section Monitor to block rollout.
 
@@ -35,7 +35,7 @@ Nine rules exist; all are enabled by default except `ip_reputation` and `rate_li
 | `command_injection` | shell chaining, pipes into a shell, command substitution | 90 | yes |
 | `scanner` | scanner-only paths (`/.env`, `/.git`, `/wp-login.php`, …) and attack-tool user agents | 80 | yes |
 | `header_injection` | CR/LF/NUL in a header value, invalid header names, comma in `Host` | 80 | yes |
-| `protocol` | disallowed method, negative or oversized body; soft: surprising `Content-Type`, bad `Host` | 70 | method/body only |
+| `protocol` | disallowed method, negative `Content-Length`, oversized **text** body; soft: surprising `Content-Type`, bad `Host` | 70 | method and negative length only; an oversized body is a reject (413) |
 | `ip_reputation` | client IP whose injected reputation check returns a hard spam verdict | 100 | yes |
 | `rate_limit` | more than `max` requests from one IP inside `window` | 80 | yes |
 
@@ -53,6 +53,10 @@ Nine rules exist; all are enabled by default except `ip_reputation` and `rate_li
 
 A rule that throws is logged and skipped — one broken rule must never turn the firewall into an
 outage (`docs/WAF.md`, Request lifecycle).
+
+A verdict that blocks only through non-escalating findings — an oversized body — is a **reject**:
+the request is answered, the IP is not. `WafVerdict::escalates()` tells the guard whether Fail2Ban
+and the auto-ban may hear about the verdict at all (`docs/WAF.md`, Response behaviour).
 
 ## Rollout: monitor first
 
@@ -106,17 +110,43 @@ Quote: `docs/WAF.md`, Matching semantics, which also states that both `uri` and 
 against each pattern. The default list is what protects `/admin`, `/login`, `/auth`, `/wp-admin`,
 `/bitrix/admin` and `/cpanel` (`README.md`, WAF).
 
+### Size limits — who rejects what
+
+The layers are ordered by who sees the request first, and each limit must be at least as large as
+the one after it, or a lower layer rejects a request the application would have accepted
+(`docs/WAF.md`, Size limits — who rejects what):
+
+| Layer | Setting | Where | Effect when exceeded |
+|---|---|---|---|
+| nginx | `client_max_body_size` | vhost resources | `413` before PHP runs; no ban, no PHP cost |
+| PHP | `post_max_size` | `.user.ini` / pool | `$_POST` and `$_FILES` come back empty; the request can hang until the FastCGI timeout |
+| PHP | `upload_max_filesize` | `.user.ini` / pool | the file is rejected with an `UPLOAD_ERR_INI_SIZE` entry in `$_FILES` |
+| App | `uploads.max_file_mb`, `uploads.max_total_mb` | site config | the application shows "file too large"; no ban |
+| WAF | `waf.max_body_bytes` | `config/sites/<host>.php` → `waf` | a **text** body over the budget is a `413` reject (`X-WAF: rejected`) that never bans; multipart uploads are skipped |
+
+Rule of thumb: `client_max_body_size ≥ post_max_size > upload_max_filesize`, `post_max_size` covers
+the application's `uploads.max_total_mb` plus multipart overhead, and `waf.max_body_bytes` stays
+small (1–4 MiB) because it only bounds the text the content rules scan.
+
 ### Response behaviour
 
 | Setting | Behaviour |
 |---|---|
 | default | `waf.block_status` (403), header `X-WAF: blocked`, `Cache-Control: no-store` |
+| oversized text body | `413`, header `X-WAF: rejected`, a message naming the limit, no `PHPFSC BAN` line |
 | `waf_response = json` | `application/json` body `{"ok":false,"error":"waf_blocked","message":"…"}` |
 | `waf_response = html` | minimal HTML block page |
 | `waf_response = silent` | HTTP 200 with an empty body |
 | `waf_response = auto` (default) | JSON for `Accept: application/json` or `/api`-like URIs, HTML otherwise |
 
 The table is `docs/WAF.md`, Response behaviour. `monitor` mode never changes the response.
+
+A body above `waf.max_body_bytes` is a **reject**, not a block: in `block` mode the guard answers
+`413 Payload Too Large` with `X-WAF: rejected` and a message naming the limit
+(`Файл слишком большой. Максимальный размер: 1 МБ.`), and writes no `PHPFSC BAN` line. Only abuse
+findings (SQLi, XSS, scanner, …) escalate to Fail2Ban or the auto-ban — `WafVerdict::escalates()`
+and `WafVerdict::isReject()` expose the distinction, and `WafFinding::$escalate` (default `true`)
+is what a rule sets to opt out (`docs/WAF.md`, Response behaviour).
 
 ## Logging
 
@@ -167,5 +197,5 @@ attack (`docs/WAF.md`, CLI bridge).
 
 ## Next
 
-- [Fail2Ban and Auto-Ban](06-Fail2Ban-And-AutoBan) — turn hard blocks into firewall bans.
+- [Fail2Ban and Auto-Ban](06-Fail2Ban-And-AutoBan) — turn abuse blocks into firewall bans.
 - [Integration](07-Integration) — which include to use on which site.
