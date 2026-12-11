@@ -361,7 +361,7 @@ final class WafGuardTest extends TempDirTestCase
         $request = new WafRequest(
             method: 'POST',
             uri: '/support/form.php',
-            ip: '95.165.76.222',
+            ip: '203.0.113.82',
             body: str_repeat('a', 2_000_000),
             contentType: 'application/x-www-form-urlencoded',
             contentLength: 2_000_000,

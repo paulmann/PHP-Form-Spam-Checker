@@ -157,7 +157,7 @@ final class SecurityIntegrationTest extends TempDirTestCase
                 [
                     'REQUEST_METHOD' => 'POST',
                     'REQUEST_URI' => '/support/form.php',
-                    'REMOTE_ADDR' => '95.165.76.222',
+                    'REMOTE_ADDR' => '203.0.113.82',
                     'HTTP_HOST' => 'wafbig.example',
                     'HTTP_USER_AGENT' => self::UA,
                     'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
