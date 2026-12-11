@@ -25,7 +25,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `protocol` rule flagged a body above `waf.max_body_bytes` as a *hard* finding,
   and the guard reported every hard block to Fail2Ban. A user attaching a file
   larger than the text-scan budget (default 1 MiB) therefore took the whole
-  office IP offline. Now an oversized body is a **reject**, not abuse: the
+  white IP offline. Now an oversized body is a **reject**, not abuse: the
   guard answers `413 Payload Too Large` (`X-WAF: rejected`) naming the limit and
   never reports the IP to Fail2Ban or the application auto-ban. Multipart
   uploads are skipped by the size check entirely — file bytes are not

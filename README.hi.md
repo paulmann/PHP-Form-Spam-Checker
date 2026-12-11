@@ -65,7 +65,7 @@
 - **बहुत बड़ा body अब क्लाइंट को बैन नहीं करता।** `protocol` नियम
   `waf.max_body_bytes` से बड़े body को hard finding मानता था, और guard हर hard
   block की सूचना Fail2Ban को देता था — 1 MiB WAF बजट वाले फ़ॉर्म में 3 MB का
-  अटैचमेंट जोड़ने से ऑफ़िस का सार्वजनिक IP एक दिन के लिए बैन हो जाता था। अब guard
+  अटैचमेंट जोड़ने से white IP एक दिन के लिए बैन हो जाता था। अब guard
   `413 Payload Too Large` लौटाता है, संदेश में तय सीमा बताता है, `X-WAF: rejected`
   भेजता है और `PHPFSC BAN` पंक्ति नहीं लिखता।
 - **यह अंतर finding और verdict दोनों में रहता है।** `WafFinding::$escalate`

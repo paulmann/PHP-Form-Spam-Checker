@@ -65,7 +65,7 @@ scan is refused, never banned.
 - **An oversized body no longer bans the client.** The `protocol` rule treated a
   body above `waf.max_body_bytes` as a hard finding, and the guard reported every
   hard block to Fail2Ban — one 3 MB attachment to a form whose WAF text budget is
-  1 MiB banned the office's public IP for a day. The guard now answers
+  1 MiB banned the white IP for a day. The guard now answers
   `413 Payload Too Large` with the configured limit in the message and the header
   `X-WAF: rejected`, and writes no `PHPFSC BAN` line.
 - **Findings and verdicts carry the distinction.** `WafFinding::$escalate`

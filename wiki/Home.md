@@ -15,7 +15,7 @@ deployment hardening:
 
 - **Oversized body is a reject, not a ban** (2.3.0) — a text body above `waf.max_body_bytes` is
   answered with `413 Payload Too Large` (`X-WAF: rejected`) naming the configured limit and never
-  writes a `PHPFSC BAN` line, so one large attachment can no longer take an office IP offline.
+  writes a `PHPFSC BAN` line, so one large attachment can no longer take a white IP offline.
   Multipart uploads are not size-checked by the WAF: their limit belongs to nginx and PHP.
 - **Registry of rejected forms** (2.2.0) — `RejectedStore` and `bin/rejected-forms` keep a blocked
   submission (masked unless `--reveal`) so it can be triaged, replayed on the same host or purged.

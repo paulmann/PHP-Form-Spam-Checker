@@ -34,7 +34,7 @@ pipeline, every escalating WAF block, or both (`emit_on`), filtered by a minimum
 
 Since 2.3.0 an oversized request body is a **reject**: `WafGuard` answers `413 Payload Too Large`
 with `X-WAF: rejected` and writes no line at all, so a visitor attaching a file larger than the WAF
-text-scan budget cannot ban the office IP (`CHANGELOG.md`, `[2.3.0]`; `docs/WAF.md`, Response
+text-scan budget cannot ban the white IP (`CHANGELOG.md`, `[2.3.0]`; `docs/WAF.md`, Response
 behaviour). Multipart uploads are not size-checked by the WAF in the first place — their limit is
 nginx `client_max_body_size` and PHP `post_max_size` / `upload_max_filesize`.
 
@@ -88,9 +88,9 @@ ignoreip = 127.0.0.1/8 ::1 <admin-ip>
 
 `maxretry = 1` matches the fact that a single hard event is already a deliberate decision by the
 pipeline or the WAF. A jail that bans on the first line is unforgiving, though: before 2.3.0 one
-oversized upload produced such a line and a whole office was banned for a day. Keep the jail
-disabled until `fail2ban-regex` shows only abuse lines on your own log, and put every office and
-administrative network into `ignoreip` (`docs/WAF.md`, Fail2Ban).
+oversized upload produced such a line and a white IP was banned for a day. Keep the jail
+disabled until `fail2ban-regex` shows only abuse lines on your own log, and put every shared NAT
+and administrative network into `ignoreip` (`docs/WAF.md`, Fail2Ban).
 
 Verify the filter against a sample log before reloading Fail2Ban:
 

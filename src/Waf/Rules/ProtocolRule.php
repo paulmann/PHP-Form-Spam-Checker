@@ -92,7 +92,7 @@ final class ProtocolRule extends AbstractRule
         // its size is governed by nginx client_max_body_size and PHP
         // post_max_size / upload_max_filesize. Flagging a 20 MB attachment as a
         // protocol violation was a false positive that, combined with the old
-        // "any block ⇒ Fail2Ban" wiring, banned the whole office IP.
+        // "any block ⇒ Fail2Ban" wiring, banned the whole white IP.
         if (!$request->isMultipart() && ($contentLength > $maxBodyBytes || \strlen($request->body) > $maxBodyBytes)) {
             return $this->finding(
                 'request body exceeds the configured limit',

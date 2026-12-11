@@ -708,7 +708,7 @@ final class WafGuard
      * Only abuse findings escalate: a technical reject (oversized body, etc.)
      * blocks this one request but must never ban the client IP, otherwise a
      * user who uploads a file above the WAF text-scan budget takes the whole
-     * office offline. Runs in monitor mode too: Fail2Ban can ban at the firewall
+     * white IP offline. Runs in monitor mode too: Fail2Ban can ban at the firewall
      * even while the WAF itself is only observing. Best-effort and fail-open.
      */
     private function reportSecurityTools(WafRequest $request, WafVerdict $verdict): void

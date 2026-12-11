@@ -61,7 +61,7 @@
 
 - **过大的请求体不再封禁客户端。** `protocol` 规则把超过 `waf.max_body_bytes`
   的请求体当作硬性命中，而 guard 会把每次硬性拦截都上报给 Fail2Ban——在 WAF
-  文本预算为 1 MiB 的表单上附加一个 3 MB 文件，就会把办公室的公网 IP 封禁一天。
+  文本预算为 1 MiB 的表单上附加一个 3 MB 文件，就会把 white IP 封禁一天。
   现在 guard 返回 `413 Payload Too Large`，在消息中说明所配置的上限，带上
   `X-WAF: rejected`，并且不写入 `PHPFSC BAN` 行。
 - **区别体现在命中和判定上。** `WafFinding::$escalate`（默认 `true`）把命中

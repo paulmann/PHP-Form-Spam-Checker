@@ -65,7 +65,7 @@ puede inspeccionar se rechaza, pero no se bloquea.
 - **Un cuerpo demasiado grande ya no bloquea al cliente.** La regla `protocol`
   trataba un cuerpo mayor que `waf.max_body_bytes` como hallazgo firme, y el guard
   informaba de cada bloqueo firme a Fail2Ban: un adjunto de 3 MB en un formulario
-  con 1 MiB de presupuesto WAF bloqueaba la IP pública de la oficina durante un
+  con 1 MiB de presupuesto WAF bloqueaba la IP blanca durante un
   día. Ahora el guard responde `413 Payload Too Large`, indica el límite
   configurado en el mensaje, añade `X-WAF: rejected` y no escribe ninguna línea
   `PHPFSC BAN`.

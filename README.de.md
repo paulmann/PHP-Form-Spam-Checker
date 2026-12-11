@@ -65,7 +65,7 @@ die WAF nicht scannen kann, wird abgelehnt, aber nicht gesperrt.
 - **Ein zu großer Body sperrt den Client nicht mehr.** Die Regel `protocol`
   wertete einen Body über `waf.max_body_bytes` als harten Befund, und der Guard
   meldete jede harte Blockierung an Fail2Ban — ein 3-MB-Anhang an ein Formular
-  mit 1 MiB WAF-Budget sperrte die öffentliche IP des Büros für einen Tag. Jetzt
+  mit 1 MiB WAF-Budget sperrte die weiße IP für einen Tag. Jetzt
   antwortet der Guard mit `413 Payload Too Large`, nennt das konfigurierte Limit
   in der Meldung, setzt `X-WAF: rejected` und schreibt keine `PHPFSC BAN`-Zeile.
 - **Der Unterschied steckt in Befund und Urteil.** `WafFinding::$escalate`
