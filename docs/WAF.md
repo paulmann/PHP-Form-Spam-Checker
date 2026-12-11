@@ -169,7 +169,7 @@ A rule's configuration key is `waf.rules.<name>`.
 | `command_injection` | shell chaining into an executable, pipes into a shell, command substitution, `cat /etc/…`, Windows shell invocations | 90 | yes | requires shell syntax around the command; a semicolon in prose or a Markdown table row does not match | `'command_injection' => false` |
 | `scanner` | paths only scanners ask for (`/.env`, `/.git`, `/wp-login.php`, `/phpmyadmin`, `/cgi-bin`, `/actuator`, …) and User-Agents naming attack tools (`sqlmap`, `nikto`, `nuclei`, `nmap`, …) | 80 | yes | a legitimate crawler with an odd UA is not matched unless it names a tool; extend `paths`/`user_agents` per site | `'scanner' => false` |
 | `header_injection` | CR/LF/NUL inside a header value, invalid header names, a comma in `Host`, `Content-Length` or `Transfer-Encoding` | 80 | yes | folded list headers (`X-Forwarded-For`, `Accept-Language`) are excluded from the comma check | `'header_injection' => false` |
-| `protocol` | disallowed method, negative/oversized body; score-only: surprising `Content-Type`, missing/invalid `Host` | 70 | method/body: yes; CT/Host: no | custom clients send unusual but harmless values — those findings are soft (CT 40, missing Host 25, invalid Host 50) | `'protocol' => false` |
+| `protocol` | disallowed method, negative `Content-Length`, oversized **text** body; score-only: surprising `Content-Type`, missing/invalid `Host` | 70 | method/negative-length: yes; oversized body: reject (413, never banned); CT/Host: no | an oversized body is a technical reject, not abuse — it blocks this one request but never reports the IP to Fail2Ban; multipart uploads are not size-checked here (their limit is nginx/PHP's) | `'protocol' => false` |
 | `ip_reputation` | client IP whose reputation check returns a hard spam verdict on or above the configured threshold | 100 | yes (when hard) | requires an injected `SpamCheckInterface` (e.g. `AbuseIpdbCheck`); disable if you do not want per-request network lookups | `'ip_reputation' => false` |
 | `rate_limit` | more than `max` requests from one IP inside `window` seconds | 80 | yes | shared NAT (offices, mobile carriers) — keep the limit above real usage; requires `StorageInterface` | `'rate_limit' => false` |
 
@@ -358,6 +358,26 @@ limit_req zone=forms burst=20 nodelay;
 `waf.max_body_bytes` caps the body the WAF reads from `php://input`; keep it
 below or equal to `client_max_body_size`.
 
+### Size limits — who rejects what
+
+The layers are ordered by who sees the request first. Each limit must be at
+least as large as the one after it, or a lower layer will reject a request the
+application would have accepted (the incident behind this table: `waf.max_body_bytes`
+was 1 MiB while the form promised 20/50 MiB uploads).
+
+| Layer | Setting | Where | Effect when exceeded |
+|---|---|---|---|
+| nginx | `client_max_body_size` | `/etc/nginx/vhosts-resources/<site>/*.conf` | nginx answers `413` before PHP runs; no ban, no PHP cost |
+| PHP | `post_max_size` | `.user.ini` / pool | PHP stops reading the body: `$_POST`/`$_FILES` come back empty, the request can hang until the FastCGI timeout |
+| PHP | `upload_max_filesize` | `.user.ini` / pool | a file over the limit is rejected with an `UPLOAD_ERR_INI_SIZE` `$_FILES` error |
+| App | `uploads.max_file_mb`, `uploads.max_total_mb` | site config | the application validates and shows a clear "file too large" message; no ban |
+| WAF | `waf.max_body_bytes` | `config/sites/<host>.php` → `waf` | a **text** body over the budget is a `413` reject (`X-WAF: rejected`) that never bans; **multipart uploads are skipped** (their size is not a WAF concern) |
+
+Rule of thumb: `client_max_body_size ≥ post_max_size > upload_max_filesize`,
+`post_max_size` covers the app's `uploads.max_total_mb` plus multipart overhead,
+and `waf.max_body_bytes` stays small (1–4 MiB) because it only bounds the text
+the content rules scan.
+
 ## Response behaviour
 
 `WafGuard::reject()` answers and terminates:
@@ -371,6 +391,12 @@ below or equal to `client_max_body_size`.
 | `waf_response = 'auto'` (default) | JSON when `Accept: application/json` or the URI looks like `/api`, `/ajax`, `/json`; HTML otherwise |
 
 `monitor` mode never changes the response: it computes and logs only.
+
+A body above `waf.max_body_bytes` is a **reject**, not a block: the guard
+answers `413 Payload Too Large` (`X-WAF: rejected`) with a message naming the
+limit — `Файл слишком большой. Максимальный размер: 1 МБ.` — and never writes a
+`PHPFSC BAN` line, so Fail2Ban cannot ban the client. Only abuse findings
+(SQLi, XSS, scanner, …) escalate to Fail2Ban / the auto-ban.
 
 Because the guard runs before the application, `http_response_code()` and
 `header()` always work. If a site includes the WAF after output has started,
@@ -500,8 +526,10 @@ Treat `status = "error"` (and a missing answer) as fail open.
 
 ## Fail2Ban
 
-The guard writes one line per hard block/spam event when `fail2ban.enabled` is
-set:
+The guard writes one line per **abuse** block/spam event when
+`fail2ban.enabled` is set. A technical reject (oversized body, `waf.max_body_bytes`)
+is never reported: it answers `413` but produces no `PHPFSC BAN` line, so
+Fail2Ban cannot ban the client.
 
 ```text
 2026-11-03T22:35:00+03:00 PHPFSC BAN ip=203.0.113.5 site=example.com form=register score=100 reason=spam:keywords

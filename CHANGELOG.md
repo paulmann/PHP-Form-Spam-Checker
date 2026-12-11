@@ -4,6 +4,34 @@ All notable changes to this project are documented here. The format is
 [Keep a Changelog](https://keepachangelog.com/en/2.0.0/) 2.0.0, and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [2.3.0] - 2026-12-11
+
+### Fixed
+
+- **An oversized request body is no longer a bannable offence.** The WAF
+  `protocol` rule flagged a body above `waf.max_body_bytes` as a *hard* finding,
+  and the guard reported every hard block to Fail2Ban. A user attaching a file
+  larger than the text-scan budget (default 1 MiB) therefore took the whole
+  office IP offline. Now an oversized body is a **reject**, not abuse: the
+  guard answers `413 Payload Too Large` naming the limit and never reports the
+  IP to Fail2Ban or the application auto-ban. Multipart uploads are skipped by
+  the size check entirely — file bytes are not pattern-scanned, and their
+  transport limit belongs to nginx `client_max_body_size` and PHP
+  `post_max_size` / `upload_max_filesize`.
+
+### Added
+
+- `WafFinding::$escalate` — the abuse-vs-reject distinction: an escalating
+  finding may be reported to Fail2Ban / the auto-ban, a non-escalating one only
+  blocks the current request. Defaults to `true`, so existing rules keep their
+  behaviour.
+- `WafFinding::$code` — a stable machine identifier for a reject kind
+  (`WafFinding::CODE_BODY_TOO_LARGE`).
+- `WafVerdict::escalates()` and `WafVerdict::isReject()` — the verdict-level
+  view of the same distinction, consumed by `WafGuard::reportSecurityTools()`.
+
 ## [2.2.0] - 2026-11-06
 
 ### Added
@@ -236,7 +264,9 @@ Changed).
   `Data\RequestData`, returning `Data\CheckOutcome` (see
   `docs/MIGRATION-1-to-2.md`).
 
-[Unreleased]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.1.2...HEAD
+[Unreleased]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.3.0...HEAD
+[2.3.0]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.2.0...v2.3.0
+[2.2.0]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.1.2...v2.2.0
+[2.1.2]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.1.0...v2.1.2
 [2.1.0]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/paulmann/PHP-Form-Spam-Checker/commits/v2.0.0
-[2.1.2]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.1.0...v2.1.2

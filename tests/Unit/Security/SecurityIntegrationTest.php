@@ -125,4 +125,58 @@ final class SecurityIntegrationTest extends TempDirTestCase
         self::assertStringContainsString('PHPFSC BAN ip=203.0.113.77', (string) file_get_contents($log));
         self::assertStringContainsString('reason=waf:', (string) file_get_contents($log));
     }
+
+    public function testWafBodyTooLargeIsRejectedButNeverBanned(): void
+    {
+        $dir = $this->tempDir();
+        $log = $dir . '/f2b.log';
+        $site = $dir . '/wafbig.php';
+
+        file_put_contents($site, '<?php return ' . var_export([
+            'site' => 'wafbig.example',
+            'mode' => 'enforce',
+            'form' => 'contact',
+            'match' => [],
+            'skip' => [],
+            'config' => [
+                'storage' => ['driver' => 'memory'],
+                'log' => ['enabled' => false],
+                'waf' => ['enabled' => true, 'mode' => 'monitor'],
+                'autoban' => ['enabled' => true, 'threshold' => 1],
+                'fail2ban' => ['enabled' => true, 'log_path' => $log, 'site' => 'wafbig.example'],
+            ],
+        ], true) . ';');
+
+        $guard = WafGuard::boot('wafbig', $dir);
+        self::assertTrue($guard->enabled());
+
+        $previousLog = ini_set('error_log', $dir . '/error.log');
+
+        try {
+            $result = $guard->run(
+                [
+                    'REQUEST_METHOD' => 'POST',
+                    'REQUEST_URI' => '/support/form.php',
+                    'REMOTE_ADDR' => '95.165.76.222',
+                    'HTTP_HOST' => 'wafbig.example',
+                    'HTTP_USER_AGENT' => self::UA,
+                    'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
+                    'CONTENT_LENGTH' => '2000000',
+                ],
+                null,
+                null,
+                null,
+                str_repeat('a', 2_000_000),
+            );
+        } finally {
+            ini_set('error_log', $previousLog === false ? '' : $previousLog);
+        }
+
+        self::assertFalse($result);
+        self::assertFileDoesNotExist($log, 'an oversized body is a reject, not a bannable offence');
+
+        $stderr = (string) @file_get_contents($dir . '/error.log');
+        self::assertStringContainsString('[waf] verdict', $stderr);
+        self::assertStringContainsString('status=blocked', $stderr);
+    }
 }

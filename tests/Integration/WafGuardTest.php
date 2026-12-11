@@ -355,6 +355,32 @@ final class WafGuardTest extends TempDirTestCase
         self::assertSame('', trim($result['stdout']));
     }
 
+    public function testOversizedBodyBuildsA413RejectResponse(): void
+    {
+        $guard = WafGuard::boot('block', $this->configDir());
+        $request = new WafRequest(
+            method: 'POST',
+            uri: '/support/form.php',
+            ip: '95.165.76.222',
+            body: str_repeat('a', 2_000_000),
+            contentType: 'application/x-www-form-urlencoded',
+            contentLength: 2_000_000,
+            headers: ['host' => 'block.example', 'user-agent' => self::UA],
+        );
+
+        $verdict = $guard->inspect($request);
+
+        self::assertTrue($verdict->isBlocked());
+        self::assertFalse($verdict->escalates(), 'an oversized body must never escalate to Fail2Ban');
+
+        $response = $guard->buildResponse($request, $verdict);
+
+        self::assertSame(413, $response['status']);
+        self::assertSame('rejected', $response['headers']['X-WAF']);
+        self::assertStringContainsString('Файл слишком большой', $response['body']);
+        self::assertStringContainsString('1 МБ', $response['body']);
+    }
+
     public function testSkipListProtectsTheAdminAreaInBlockMode(): void
     {
         $result = $this->runGuard($this->configDir(), 'block', $this->server('/wp-admin/options.php'));

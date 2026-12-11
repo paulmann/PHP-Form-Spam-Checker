@@ -86,4 +86,35 @@ final class WafVerdictTest extends TestCase
 
         new WafFinding('xss', 101, true, 'too severe');
     }
+
+    public function testEscalatesRequiresAnAbuseFinding(): void
+    {
+        $abuse = new WafFinding('sql_injection', 90, true, 'SQL-injection signature detected');
+        self::assertTrue((new WafVerdict(true, 90, [$abuse], WafVerdict::STATUS_BLOCKED))->escalates());
+
+        $reject = new WafFinding('protocol', 70, true, 'request body exceeds the configured limit', [], 'body', false, 'body_too_large');
+        $verdict = new WafVerdict(true, 70, [$reject], WafVerdict::STATUS_BLOCKED);
+
+        self::assertFalse($verdict->escalates());
+        self::assertTrue($verdict->isReject());
+    }
+
+    public function testMixedFindingsEscalateWhenAnyFindingIsAbuse(): void
+    {
+        $reject = new WafFinding('protocol', 70, true, 'request body exceeds the configured limit', [], 'body', false, 'body_too_large');
+        $abuse = new WafFinding('xss', 90, true, 'XSS signature detected');
+
+        $verdict = new WafVerdict(true, 100, [$reject, $abuse], WafVerdict::STATUS_BLOCKED);
+
+        self::assertTrue($verdict->escalates());
+        self::assertFalse($verdict->isReject());
+    }
+
+    public function testCleanVerdictDoesNotEscalateOrReject(): void
+    {
+        $verdict = WafVerdict::clean();
+
+        self::assertFalse($verdict->escalates());
+        self::assertFalse($verdict->isReject());
+    }
 }

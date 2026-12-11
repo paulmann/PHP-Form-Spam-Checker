@@ -86,7 +86,14 @@ final class ProtocolRule extends AbstractRule
             );
         }
 
-        if ($contentLength > $maxBodyBytes || \strlen($request->body) > $maxBodyBytes) {
+        // `waf.max_body_bytes` is a budget for how much text the content rules
+        // scan, not a transport limit. A multipart/form-data upload is never
+        // pattern-scanned (WafRequest::scannableBody() returns '' for it) and
+        // its size is governed by nginx client_max_body_size and PHP
+        // post_max_size / upload_max_filesize. Flagging a 20 MB attachment as a
+        // protocol violation was a false positive that, combined with the old
+        // "any block ⇒ Fail2Ban" wiring, banned the whole office IP.
+        if (!$request->isMultipart() && ($contentLength > $maxBodyBytes || \strlen($request->body) > $maxBodyBytes)) {
             return $this->finding(
                 'request body exceeds the configured limit',
                 'body',
@@ -97,6 +104,8 @@ final class ProtocolRule extends AbstractRule
                 ],
                 null,
                 true,
+                false,
+                WafFinding::CODE_BODY_TOO_LARGE,
             );
         }
 

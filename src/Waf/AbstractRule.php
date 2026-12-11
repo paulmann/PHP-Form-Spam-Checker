@@ -102,6 +102,8 @@ abstract class AbstractRule implements RuleInterface
         array $evidence = [],
         ?int $severity = null,
         ?bool $hard = null,
+        ?bool $escalate = null,
+        ?string $code = null,
     ): WafFinding {
         return new WafFinding(
             rule: $this->name(),
@@ -110,6 +112,8 @@ abstract class AbstractRule implements RuleInterface
             reason: $reason,
             evidence: $evidence,
             location: $location,
+            escalate: $escalate ?? true,
+            code: $code,
         );
     }
 

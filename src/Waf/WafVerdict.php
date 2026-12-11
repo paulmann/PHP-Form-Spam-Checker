@@ -51,6 +51,36 @@ final readonly class WafVerdict
         return $this->blocked;
     }
 
+    /**
+     * True when the verdict is a block caused by abuse and may be reported to
+     * Fail2Ban / the application auto-ban. A block that only carries
+     * non-escalating findings (e.g. an oversized body) is a technical reject
+     * and returns false: the request is answered, but the IP is never banned.
+     */
+    public function escalates(): bool
+    {
+        if (!$this->blocked) {
+            return false;
+        }
+
+        foreach ($this->findings as $finding) {
+            if ($finding->escalate) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * True when the request is blocked but none of its findings is abuse: a
+     * technical rejection (HTTP 413/400) rather than a bannable offence.
+     */
+    public function isReject(): bool
+    {
+        return $this->blocked && !$this->escalates();
+    }
+
     public function isSuspicious(): bool
     {
         return $this->status === self::STATUS_SUSPICIOUS;

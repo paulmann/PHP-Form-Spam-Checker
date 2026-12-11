@@ -7,6 +7,7 @@ namespace FormSpamChecker\Tests\Unit\Waf\Rules;
 use FormSpamChecker\Config;
 use FormSpamChecker\Tests\Unit\Waf\WafTestCase;
 use FormSpamChecker\Waf\Rules\ProtocolRule;
+use FormSpamChecker\Waf\WafFinding;
 use FormSpamChecker\Waf\WafRequest;
 
 final class ProtocolRuleTest extends WafTestCase
@@ -36,6 +37,8 @@ final class ProtocolRuleTest extends WafTestCase
         $this->assertHardFinding($finding, 'protocol');
         self::assertSame('body', $finding->location);
         self::assertSame(1048576, $finding->evidence['max_body_bytes']);
+        self::assertFalse($finding->escalate, 'an oversized body is a reject, not abuse');
+        self::assertSame(WafFinding::CODE_BODY_TOO_LARGE, $finding->code);
     }
 
     public function testOversizedActualBodyIsHard(): void
@@ -48,7 +51,27 @@ final class ProtocolRuleTest extends WafTestCase
             headers: ['host' => 'shop.example'],
         );
 
-        $this->assertHardFinding((new ProtocolRule(new Config()))->inspect($request), 'protocol');
+        $finding = (new ProtocolRule(new Config()))->inspect($request);
+
+        $this->assertHardFinding($finding, 'protocol');
+        self::assertFalse($finding->escalate, 'an oversized body is a reject, not abuse');
+        self::assertSame(WafFinding::CODE_BODY_TOO_LARGE, $finding->code);
+    }
+
+    public function testMultipartUploadIsNotFlaggedForSize(): void
+    {
+        $request = new WafRequest(
+            method: 'POST',
+            uri: '/upload',
+            contentLength: 30_000_000,
+            contentType: 'multipart/form-data; boundary=xyz',
+            headers: ['host' => 'shop.example'],
+        );
+
+        self::assertNull(
+            (new ProtocolRule(new Config()))->inspect($request),
+            'a multipart attachment must never trip the text-scan body limit',
+        );
     }
 
     public function testNegativeContentLengthIsHard(): void

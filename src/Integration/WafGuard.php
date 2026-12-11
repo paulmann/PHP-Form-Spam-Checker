@@ -13,6 +13,7 @@ use FormSpamChecker\Storage\FileStorage;
 use FormSpamChecker\Storage\MemoryStorage;
 use FormSpamChecker\Storage\StorageInterface;
 use FormSpamChecker\Waf\Waf;
+use FormSpamChecker\Waf\WafFinding;
 use FormSpamChecker\Waf\WafRequest;
 use FormSpamChecker\Waf\WafVerdict;
 use RuntimeException;
@@ -350,6 +351,8 @@ final class WafGuard
      */
     public function buildResponse(WafRequest $request, WafVerdict $verdict): array
     {
+        $rejectLimit = $this->rejectBodyLimit($verdict);
+
         $type = $this->responseType;
 
         if ($type === 'auto') {
@@ -360,7 +363,32 @@ final class WafGuard
                 : 'html';
         }
 
-        $headers = ['X-WAF' => 'blocked', 'Cache-Control' => 'no-store'];
+        $headers = ['X-WAF' => $rejectLimit !== null ? 'rejected' : 'blocked', 'Cache-Control' => 'no-store'];
+
+        if ($rejectLimit !== null) {
+            // A technical rejection, not abuse: tell the user what is wrong and
+            // how much is allowed, and never escalate the IP to Fail2Ban.
+            if ($type === 'json') {
+                $body = json_encode([
+                    'ok' => false,
+                    'error' => 'payload_too_large',
+                    'message' => 'Файл слишком большой. Максимальный размер: ' . self::humanBytes($rejectLimit) . '.',
+                ], JSON_UNESCAPED_UNICODE);
+
+                return [
+                    'status' => 413,
+                    'headers' => $headers + ['Content-Type' => 'application/json; charset=utf-8'],
+                    'body' => $body === false ? '{}' : $body,
+                ];
+            }
+
+            return [
+                'status' => 413,
+                'headers' => $headers + ['Content-Type' => 'text/html; charset=utf-8'],
+                'body' => '<!doctype html><meta charset="utf-8"><title>Файл слишком большой</title>'
+                    . '<p>Файл слишком большой. Максимальный размер: ' . self::humanBytes($rejectLimit) . '.</p>',
+            ];
+        }
 
         if ($type === 'silent') {
             return ['status' => 200, 'headers' => $headers, 'body' => ''];
@@ -497,6 +525,46 @@ final class WafGuard
     private function maxBodyBytes(): int
     {
         return max(0, $this->config->int('waf.max_body_bytes', WafRequest::DEFAULT_MAX_BODY_BYTES));
+    }
+
+    /**
+     * The configured body limit when the verdict is a body-too-large reject,
+     * otherwise null.
+     */
+    private function rejectBodyLimit(WafVerdict $verdict): ?int
+    {
+        foreach ($verdict->findings as $finding) {
+            if ($finding->code !== WafFinding::CODE_BODY_TOO_LARGE) {
+                continue;
+            }
+
+            $limit = $finding->evidence['max_body_bytes'] ?? null;
+
+            return \is_int($limit) && $limit >= 0 ? $limit : null;
+        }
+
+        return null;
+    }
+
+    /**
+     * Human-readable byte size for the reject response ("1 МБ", "512 КБ").
+     */
+    private static function humanBytes(int $bytes): string
+    {
+        foreach ([[1_073_741_824, 'ГБ'], [1_048_576, 'МБ'], [1024, 'КБ']] as [$unit, $suffix]) {
+            if ($bytes < $unit) {
+                continue;
+            }
+
+            $value = $bytes / $unit;
+            $rounded = $value >= 100
+                ? (string) (int) round($value)
+                : rtrim(rtrim(\sprintf('%.1f', $value), '0'), '.');
+
+            return $rounded . ' ' . $suffix;
+        }
+
+        return $bytes . ' Б';
     }
 
     private static function disabled(string $site): self
@@ -637,12 +705,15 @@ final class WafGuard
     /**
      * Report a blocked request to Fail2Ban and the application auto-ban.
      *
-     * Runs in monitor mode too: Fail2Ban can ban at the firewall even while the
-     * WAF itself is only observing. Best-effort and fail-open.
+     * Only abuse findings escalate: a technical reject (oversized body, etc.)
+     * blocks this one request but must never ban the client IP, otherwise a
+     * user who uploads a file above the WAF text-scan budget takes the whole
+     * office offline. Runs in monitor mode too: Fail2Ban can ban at the firewall
+     * even while the WAF itself is only observing. Best-effort and fail-open.
      */
     private function reportSecurityTools(WafRequest $request, WafVerdict $verdict): void
     {
-        if (!$verdict->blocked || $request->ip === '') {
+        if (!$verdict->escalates() || $request->ip === '') {
             return;
         }
 
