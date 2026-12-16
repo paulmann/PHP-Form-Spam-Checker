@@ -168,6 +168,37 @@ return [
    иначе — HTML. `response = redirect` отвечает `303` на заданный `location`
    (см. [CONFIG.md](CONFIG.md#shared-guard-site-configuration)).
 
+### Статическая HTML-форма с общим guard
+
+Форма в статическом `index.html` не может вызвать `FormProtector::fields()`:
+нет подписанного токена, вращающегося имени поля и ответа JS challenge. Общий
+guard её всё равно защищает — выключите проверки, которым нужны отрисованные
+поля, и осознанно выберите ответ:
+
+| Работает на статической странице | Нужны поля из PHP — выключить |
+|---|---|
+| WAF (`integrations/guard.php` запускает его первым) | `time_trap` (`time_trap.enabled = false`) |
+| фиксированный скрытый honeypot (`honeypot.fields => ['website']`) | динамический honeypot (`behavioral.honeypot.dynamic = false`) |
+| `rate_limit`, `length`, `repetition`, `keywords`, `links`, `email` | `js_challenge` (`behavioral.js_challenge.enabled = false`) |
+| `language` с правилами по полям (2.4) | |
+| `autoban`, `fail2ban`, реестр отклонённых заявок | |
+
+- **Ответ.** С JavaScript `fetch`/XHR шлёт `X-Requested-With: XMLHttpRequest`
+  (или `Accept: application/json`), и `response = auto` отвечает JSON. Без
+  JavaScript — `'response' => 'redirect'` и
+  `'redirect' => ['location' => '/?invalid=1#feedback', 'status' => 303, 'flag' => 'spam']`.
+- **Поля.** Скрытые технические поля (`page_url`, `consent`, honeypot) — не текст
+  пользователя: перечислите их в `fields.exclude`; поле, мешающее только одной
+  проверке (например `page_url` для `links`), можно убрать из неё одной через
+  `links.exclude` (2.4). Проверки безопасности сканируют все поля, кроме
+  глобально исключённых.
+- **Псевдонимы.** Конфиг, названный не по хосту, находится через `site` /
+  `aliases` (2.4).
+
+Рабочий пример: [`examples/static-form/`](../examples/static-form/) — статический
+`index.html`, обработчик и конфиг сайта; запуск
+`php -S 127.0.0.1:8080 -t examples/static-form`.
+
 ### Интеграция в контроллер
 
 Если ответ формирует фреймворк, `guard.php` не подключают (он завершает

@@ -175,6 +175,37 @@ request is AJAX (`X-Requested-With: XMLHttpRequest`), asks for
 HTML otherwise. `response = redirect` answers `303` to the configured
 `location` (see [CONFIG.md](CONFIG.md#shared-guard-site-configuration)).
 
+### Static HTML form with the shared guard
+
+A form rendered by a static `index.html` cannot call `FormProtector::fields()`:
+there is no signed token, no rotating field name and no JS challenge answer.
+The shared guard still protects it — keep the checks that need a rendered field
+off and choose the response deliberately:
+
+| Works on a static page | Needs PHP-rendered fields — keep off |
+|---|---|
+| WAF (`integrations/guard.php` runs it first) | `time_trap` (`time_trap.enabled = false`) |
+| fixed hidden honeypot (`honeypot.fields => ['website']`) | dynamic honeypot (`behavioral.honeypot.dynamic = false`) |
+| `rate_limit`, `length`, `repetition`, `keywords`, `links`, `email` | `js_challenge` (`behavioral.js_challenge.enabled = false`) |
+| per-field `language` rules (2.4) | |
+| `autoban`, `fail2ban`, the rejected registry | |
+
+- **Response.** With JavaScript, `fetch`/XHR sends `X-Requested-With:
+  XMLHttpRequest` (or `Accept: application/json`) and `response = auto` answers
+  JSON. Without JavaScript use `'response' => 'redirect'` with
+  `'redirect' => ['location' => '/?invalid=1#feedback', 'status' => 303, 'flag' => 'spam']`.
+- **Fields.** Hidden technical inputs (`page_url`, `consent`, the honeypot) are
+  not user text: list them in `fields.exclude`; a field that is only noise for
+  one check (for example `page_url` for `links`) can be dropped from that check
+  alone with `links.exclude` (2.4). Security checks still scan every field that
+  is not globally excluded.
+- **Aliases.** A config file that is not named after the host is found through
+  `site` / `aliases` (2.4).
+
+Runnable example: [`examples/static-form/`](../examples/static-form/) — a static
+`index.html`, a handler and a site config; run
+`php -S 127.0.0.1:8080 -t examples/static-form`.
+
 ### Controller integration
 
 When a framework owns the response, do not include `guard.php` (it would exit);

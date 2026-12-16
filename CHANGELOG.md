@@ -15,6 +15,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `sql_injection`) still scan every non-excluded field. A field can now be
   dropped from one check (for example `links.exclude => ['page_url']`) without
   a global `fields.exclude` entry.
+- **Static HTML form recipe and example:** `examples/static-form/` — a static
+  `index.html` plus handler and site config showing which checks work without
+  PHP-rendered fields (WAF, fixed honeypot, rate limit, text checks, per-field
+  language rules), which to keep off (`time_trap`, dynamic honeypot,
+  `js_challenge`), how to pick `response` (auto for `fetch` with
+  `X-Requested-With`, `redirect` for plain posts) and how to exclude technical
+  fields from the text checks only. Documented in `docs/INTEGRATION.md` and
+  `docs/INTEGRATION.ru.md`.
 - **`response = redirect` for non-JS forms:** a site config may set
   `'response' => 'redirect'` with `'redirect' => ['location' => '/?invalid=1#feedback',
   'status' => 303, 'flag' => 'spam']`. A blocked submission is answered with a

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Static form + shared guard — example</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 560px; margin: 40px auto; padding: 0 16px; }
+  label { display: block; margin-top: 12px; }
+  input, textarea { width: 100%; padding: 8px; box-sizing: border-box; }
+  textarea { min-height: 110px; }
+  button { margin-top: 14px; padding: 10px 18px; }
+  .hp { position: absolute; left: -9999px; }
+  .msg { margin-top: 16px; padding: 10px 12px; border-radius: 6px; }
+  .msg:empty { display: none; }
+  .msg.ok { background: #e8f5e9; }
+  .msg.err { background: #ffebee; }
+</style>
+</head>
+<body>
+<h1>Обратная связь</h1>
+
+<!--
+  Static HTML form protected by the shared guard (examples/static-form/).
+  Start the demo: php -S 127.0.0.1:8080 -t examples/static-form
+  The form works with JavaScript (JSON reply) and without it (HTML page or a
+  redirect when the site config sets response=redirect).
+-->
+<form id="feedback" method="post" action="submit.php">
+  <!-- Honeypot: a real visitor never fills it; a bot does. Fixed name, because
+       a static page cannot render the rotating dynamic honeypot field. -->
+  <label class="hp" aria-hidden="true">Website
+    <input type="text" name="website" tabindex="-1" autocomplete="off">
+  </label>
+
+  <input type="hidden" name="page_url" id="page_url" value="">
+
+  <label>Имя <input name="name" required minlength="2"></label>
+  <label>E-mail <input name="email" type="email" required></label>
+  <label>Телефон <input name="phone" type="tel"></label>
+  <label>Тема <input name="topic"></label>
+  <label>Сообщение <textarea name="message" required minlength="10"></textarea></label>
+  <label><input type="checkbox" name="consent" value="1" required> Согласен на обработку данных</label>
+
+  <button type="submit">Отправить</button>
+</form>
+
+<div class="msg" id="result" role="status"></div>
+
+<script>
+  // The hidden page_url is technical data: the site config excludes it from the
+  // text checks (links.exclude / fields.exclude), otherwise it counts as a link.
+  document.getElementById('page_url').value = location.href;
+
+  document.getElementById('feedback').addEventListener('submit', async function (event) {
+    event.preventDefault();
+    var form = event.target;
+    var box = document.getElementById('result');
+    box.className = 'msg';
+    box.textContent = 'Отправляем…';
+
+    try {
+      // X-Requested-With: XMLHttpRequest makes response=auto answer JSON.
+      var response = await fetch(form.action, {
+        method: 'POST',
+        body: new FormData(form),
+        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+      });
+      var data = await response.json().catch(function () { return {}; });
+
+      if (response.ok && data.ok) {
+        box.className = 'msg ok';
+        box.textContent = data.message || 'Заявка принята.';
+        form.reset();
+      } else {
+        box.className = 'msg err';
+        box.textContent = data.message || 'Заявка отклонена (HTTP ' + response.status + ').';
+      }
+    } catch (error) {
+      box.className = 'msg err';
+      box.textContent = 'Ошибка сети: ' + error.message;
+    }
+  });
+</script>
+</body>
+</html>
