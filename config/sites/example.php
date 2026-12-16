@@ -13,6 +13,11 @@ declare(strict_types=1);
 
 return [
     'site' => 'example.ru',
+    // Other host names served by this same configuration: the guard finds this
+    // file for www.example.ru even though it is named example.ru.php. Storage,
+    // logs and the rejected registry still use the canonical `site`.
+    'aliases' => ['www.example.ru'],
+    // 'hosts' => ['example.ru', 'www.example.ru'], // alternative spelling
     'mode' => 'shadow',
     'form' => 'contact',
     'response' => 'auto',

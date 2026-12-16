@@ -15,6 +15,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `sql_injection`) still scan every non-excluded field. A field can now be
   dropped from one check (for example `links.exclude => ['page_url']`) without
   a global `fields.exclude` entry.
+- **Host aliases** — a site config can list the other host names it serves:
+  `'site' => 'example.ru', 'aliases' => ['www.example.ru']` (or
+  `'hosts' => [...]`). `FormGuard` and `WafGuard` find the same config for
+  every listed host, the explicit `<host>.php` file keeps priority, and the
+  canonical `site` still drives storage, logs and the rejected registry.
 - **Per-field language rules** (`language.fields` as a map): any field — free
   text `message` included — can carry its own `require_cyrillic`,
   `min_letters`, `missing_score` and optional `min_cyrillic_ratio` (Cyrillic

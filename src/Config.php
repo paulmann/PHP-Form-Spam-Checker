@@ -86,7 +86,14 @@ final class Config
         if (
             isset($data['config'])
             && \is_array($data['config'])
-            && (isset($data['mode']) || isset($data['site']) || isset($data['match']) || isset($data['skip']))
+            && (
+                isset($data['mode'])
+                || isset($data['site'])
+                || isset($data['match'])
+                || isset($data['skip'])
+                || isset($data['aliases'])
+                || isset($data['hosts'])
+            )
         ) {
             $data = $data['config'];
         }

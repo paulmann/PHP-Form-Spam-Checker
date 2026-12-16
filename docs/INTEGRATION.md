@@ -144,6 +144,21 @@ return [
 ];
 ```
 
+**Host aliases.** The guard looks for `<HTTP_HOST>.php` (with a leading `www.`
+dropped, so `www.example.ru` finds `example.ru.php`), then for a config whose
+`site`, `aliases` or `hosts` names the request host, and finally falls back to
+`default.php` (`mode=off`). If the form can be posted to an additional host
+(`www.`, a parked domain, an old alias), list it in the canonical config:
+
+```php
+'site' => 'example.ru',
+'aliases' => ['www.example.ru', 'old.example.ru'],
+// or: 'hosts' => ['example.ru', 'www.example.ru'],
+```
+
+The canonical `site` still names storage, logs and the rejected registry, so an
+alias request behaves exactly like a request to the canonical host.
+
 Rollout:
 
 1. `mode = shadow` for 1–3 days. Every checked submission is logged with its

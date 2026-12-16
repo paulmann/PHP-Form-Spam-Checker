@@ -8,7 +8,6 @@ use FormSpamChecker\Config;
 use FormSpamChecker\Data\RequestData;
 use FormSpamChecker\Data\Verdict;
 use FormSpamChecker\SpamChecker;
-use RuntimeException;
 use Throwable;
 
 /**
@@ -32,11 +31,6 @@ final class FormGuard
     public const string MODE_OFF = 'off';
     public const string MODE_SHADOW = 'shadow';
     public const string MODE_ENFORCE = 'enforce';
-
-    /**
-     * @var array<string, array{mtime: int, data: array<string, mixed>}>
-     */
-    private static array $cache = [];
 
     /**
      * Whether this request already produced a rejected-submission record.
@@ -66,23 +60,20 @@ final class FormGuard
         $configDir ??= \dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'config' . DIRECTORY_SEPARATOR . 'sites';
         $site ??= self::detectSite();
 
-        $file = $configDir . DIRECTORY_SEPARATOR . self::slug($site) . '.php';
-
-        if (!is_file($file)) {
-            $file = $configDir . DIRECTORY_SEPARATOR . 'default.php';
-        }
-
-        if (!is_file($file)) {
-            return self::disabled($site);
-        }
-
         try {
-            $raw = self::loadConfigFile($file);
+            $located = SiteConfig::locate($site, $configDir);
         } catch (Throwable $exception) {
-            error_log(\sprintf('[spam-guard] cannot load config %s: %s', $file, $exception->getMessage()));
+            error_log(\sprintf('[spam-guard] cannot load config for %s: %s', $site, $exception->getMessage()));
 
             return self::disabled($site);
         }
+
+        if ($located === null) {
+            return self::disabled($site);
+        }
+
+        $file = $located['file'];
+        $raw = $located['raw'];
 
         if (!\is_array($raw)) {
             error_log(\sprintf('[spam-guard] config %s must return an array', $file));
@@ -109,11 +100,11 @@ final class FormGuard
         $auto = $raw['auto'] ?? $values['auto'] ?? false;
         $values['auto'] = \is_bool($auto) ? $auto : filter_var($auto, FILTER_VALIDATE_BOOL) === true;
 
-        $rawSite = $raw['site'] ?? $site;
-        $resolvedSite = \is_string($rawSite) ? $rawSite : $site;
+        $rawSite = $raw['site'] ?? null;
+        $resolvedSite = \is_string($rawSite) && trim($rawSite) !== '' ? trim($rawSite) : $site;
 
         $varDir = \dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'var';
-        $slug = self::slug($resolvedSite);
+        $slug = SiteConfig::slug($resolvedSite);
 
         $values['storage'] ??= [
             'driver' => 'file',
@@ -502,53 +493,6 @@ final class FormGuard
         }
 
         return strtolower(preg_replace('/:\d+$/', '', $host) ?? $host);
-    }
-
-    /**
-     * The file may return anything; the caller validates the shape.
-     */
-    private static function loadConfigFile(string $file): mixed
-    {
-        $mtime = @filemtime($file);
-
-        if ($mtime === false) {
-            throw new RuntimeException('configuration file is not readable');
-        }
-
-        $cached = self::$cache[$file] ?? null;
-
-        if (\is_array($cached) && $cached['mtime'] === $mtime) {
-            return $cached['data'];
-        }
-
-        /** @psalm-suppress UnresolvableInclude */
-        $data = require $file;
-
-        if (\is_array($data)) {
-            $typedData = [];
-            foreach ($data as $key => $value) {
-                if (\is_string($key)) {
-                    $typedData[$key] = $value;
-                }
-            }
-
-            self::$cache[$file] = ['mtime' => $mtime, 'data' => $typedData];
-        }
-
-        return $data;
-    }
-
-    private static function slug(string $site): string
-    {
-        $site = strtolower(trim($site));
-        $site = preg_replace('#^www\.#', '', $site) ?? $site;
-
-        $slugValue = preg_replace('/[^a-z0-9._-]+/', '_', $site);
-        if ($slugValue === null || $slugValue === '') {
-            return 'default';
-        }
-
-        return $slugValue;
     }
 
     /**

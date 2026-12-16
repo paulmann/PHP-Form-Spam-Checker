@@ -441,6 +441,8 @@ accepted by `Config::fromFile()`, both guards and the CLI bridges:
 <?php
 return [
     'site' => 'example.ru',
+    'aliases' => ['www.example.ru'],  // other hosts served by this config
+    // 'hosts' => ['example.ru', 'www.example.ru'], // alternative spelling
     'mode' => 'shadow',              // off | shadow | enforce
     'form' => 'contact',
     'response' => 'auto',            // auto | json | html | silent
@@ -465,6 +467,22 @@ return [
 
 The guard defaults storage and logging into the module's `var/` tree unless the
 site config sets them explicitly (see `FormGuard::boot()`).
+
+**Host aliases.** A request is matched to its configuration in this order:
+
+1. an explicit file named after the host — `<HTTP_HOST>.php`, or the file with a
+   leading `www.` dropped (`www.example.ru` → `example.ru.php`);
+2. a file whose configuration names the host in `site`, `aliases` or `hosts`
+   (compared lower-case, without port or trailing dot);
+3. `default.php`.
+
+`FormGuard`, `WafGuard` and `bin/spam-doctor` share the same lookup
+(`SiteConfig::locate()`). The canonical site stays the `site` value of the
+configuration: storage, logs, the rejected registry and the `site` field of log
+lines are derived from it, not from the alias host. When no file matches the
+host name, the guard falls through to `default.php` (`mode=off`) and protection
+is silently disabled — so an additional host name (an old domain, a subdomain)
+must be listed in `aliases` / `hosts`, or get its own `<host>.php` file.
 
 ## Fail2Ban and auto-ban (2.1)
 

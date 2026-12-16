@@ -16,7 +16,6 @@ use FormSpamChecker\Waf\Waf;
 use FormSpamChecker\Waf\WafFinding;
 use FormSpamChecker\Waf\WafRequest;
 use FormSpamChecker\Waf\WafVerdict;
-use RuntimeException;
 use Throwable;
 
 /**
@@ -66,15 +65,6 @@ final class WafGuard
     ];
 
     /**
-     * Loaded configurations keyed by file path with the mtime they were read
-     * at: on a PHP-FPM worker the file is parsed once and a changed file is
-     * picked up without a restart.
-     *
-     * @var array<string, array{mtime: int, data: mixed}>
-     */
-    private static array $cache = [];
-
-    /**
      * Whether this request already produced a rejected-submission record.
      *
      * run() captures before calling reject(); the flag keeps an explicit
@@ -115,23 +105,20 @@ final class WafGuard
         $configDir ??= \dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'config' . DIRECTORY_SEPARATOR . 'sites';
         $site ??= self::detectSite();
 
-        $file = $configDir . DIRECTORY_SEPARATOR . self::slug($site) . '.php';
-
-        if (!is_file($file)) {
-            $file = $configDir . DIRECTORY_SEPARATOR . 'default.php';
-        }
-
-        if (!is_file($file)) {
-            return self::disabled($site);
-        }
-
         try {
-            $raw = self::loadConfigFile($file);
+            $located = SiteConfig::locate($site, $configDir);
         } catch (Throwable $exception) {
-            error_log(\sprintf('[waf] cannot load config %s: %s', $file, $exception->getMessage()));
+            error_log(\sprintf('[waf] cannot load config for %s: %s', $site, $exception->getMessage()));
 
             return self::disabled($site);
         }
+
+        if ($located === null) {
+            return self::disabled($site);
+        }
+
+        $file = $located['file'];
+        $raw = $located['raw'];
 
         if (!\is_array($raw)) {
             error_log(\sprintf('[waf] config %s must return an array', $file));
@@ -636,40 +623,6 @@ final class WafGuard
         }
 
         return strtolower(preg_replace('/:\d+$/', '', $host) ?? $host);
-    }
-
-    /**
-     * Read a config file with a per-process cache keyed by path and mtime.
-     */
-    private static function loadConfigFile(string $file): mixed
-    {
-        $mtime = @filemtime($file);
-
-        if ($mtime === false) {
-            throw new RuntimeException('configuration file is not readable');
-        }
-
-        $cached = self::$cache[$file] ?? null;
-
-        if (\is_array($cached) && $cached['mtime'] === $mtime) {
-            return $cached['data'];
-        }
-
-        /** @psalm-suppress UnresolvableInclude */
-        $data = require $file;
-
-        self::$cache[$file] = ['mtime' => $mtime, 'data' => $data];
-
-        return $data;
-    }
-
-    private static function slug(string $site): string
-    {
-        $site = strtolower(trim($site));
-        $site = preg_replace('#^www\.#', '', $site) ?? $site;
-        $slug = preg_replace('/[^a-z0-9._-]+/', '_', $site);
-
-        return $slug !== null && $slug !== '' ? $slug : 'default';
     }
 
     private static function scalarString(mixed $value): string
