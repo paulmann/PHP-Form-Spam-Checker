@@ -316,7 +316,8 @@ final class DoctorCommandTest extends TempDirTestCase
         $file = $this->writeConfig($dir, 'example.ru.php', $this->siteConfig($dir));
 
         if (\function_exists('posix_getpwnam')) {
-            [$code, $out, $err] = $this->doctor(['--config=' . $file, '--json', '--user=no-such-user-' . bin2hex(random_bytes(4))]);
+            // No --json here: a fatal error is then reported on STDERR.
+            [$code, $out, $err] = $this->doctor(['--config=' . $file, '--user=no-such-user-' . bin2hex(random_bytes(4))]);
             self::assertSame(2, $code);
             self::assertStringContainsString('unknown user', $err);
 
