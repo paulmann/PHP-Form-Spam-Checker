@@ -15,6 +15,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `sql_injection`) still scan every non-excluded field. A field can now be
   dropped from one check (for example `links.exclude => ['page_url']`) without
   a global `fields.exclude` entry.
+- **`response = redirect` for non-JS forms:** a site config may set
+  `'response' => 'redirect'` with `'redirect' => ['location' => '/?invalid=1#feedback',
+  'status' => 303, 'flag' => 'spam']`. A blocked submission is answered with a
+  `303` `Location` (the flag is appended as `<flag>=1`, existing query and
+  fragment kept) instead of the built-in HTML page; a non-local location or a
+  missing section falls back to the HTML page.
 - **AJAX detection in `response = auto`:** `FormGuard` and `WafGuard` answer
   JSON not only for `Accept: application/json` or an `/api`-like URI but also
   for `X-Requested-With: XMLHttpRequest`, as `fetch`/XHR forms send it.

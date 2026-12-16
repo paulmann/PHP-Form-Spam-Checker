@@ -445,7 +445,11 @@ return [
     // 'hosts' => ['example.ru', 'www.example.ru'], // alternative spelling
     'mode' => 'shadow',              // off | shadow | enforce
     'form' => 'contact',
-    'response' => 'auto',            // auto | json | html | silent
+    'response' => 'auto',            // auto | json | html | silent | redirect
+    // Non-JS form: answer a blocked submission with a redirect instead of the
+    // built-in page. `location` must be a local path; `flag` adds flag=1.
+    // 'response' => 'redirect',
+    // 'redirect' => ['location' => '/?invalid=1#feedback', 'status' => 303, 'flag' => 'spam'],
     'auto' => false,                 // only for integrations/auto-prepend.php
 
     'match' => ['#^/feedback\.php#'],
@@ -467,6 +471,13 @@ return [
 
 The guard defaults storage and logging into the module's `var/` tree unless the
 site config sets them explicitly (see `FormGuard::boot()`).
+
+`response = redirect` is meant for a form that posts without JavaScript: the
+guard answers `303` (or the configured `status` 300–399) with the `Location`
+header, `X-Spam-Guard: blocked`, `Cache-Control: no-store` and an empty body.
+`location` must be a local path starting with `/` (a full URL or `//host` is
+refused and the guard falls back to the HTML page); `flag` appends `<flag>=1` to
+the location, keeping an existing query string and the `#fragment`.
 
 **Host aliases.** A request is matched to its configuration in this order:
 

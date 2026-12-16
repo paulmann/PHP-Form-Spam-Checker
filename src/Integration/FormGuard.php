@@ -41,8 +41,9 @@ final class FormGuard
     private bool $captured = false;
 
     /**
-     * @param list<string> $match regexes; empty means "any POST request"
-     * @param list<string> $skip  regexes that always pass through
+     * @param list<string>                                            $match    regexes; empty means "any POST request"
+     * @param list<string>                                            $skip     regexes that always pass through
+     * @param array{location: string, status: int, flag: string}|null $redirect parsed `response = redirect` options
      */
     private function __construct(
         private readonly string $site,
@@ -51,6 +52,7 @@ final class FormGuard
         private readonly array $skip,
         private readonly string $formId,
         private readonly string $responseType,
+        private readonly ?array $redirect,
         private readonly SpamChecker $checker,
         private readonly Config $config,
     ) {}
@@ -120,7 +122,21 @@ final class FormGuard
         $config = new Config($values);
 
         $formValue = $raw['form'] ?? 'default';
+
         $responseValue = $raw['response'] ?? 'auto';
+        $responseType = \is_string($responseValue) ? strtolower($responseValue) : 'auto';
+        if (!\in_array($responseType, ['auto', 'json', 'html', 'silent', 'redirect'], true)) {
+            $responseType = 'auto';
+        }
+
+        $redirect = null;
+        if ($responseType === 'redirect') {
+            $redirect = self::redirectOptions($raw['redirect'] ?? null);
+            if ($redirect === null) {
+                error_log('[spam-guard] response is "redirect" but redirect.location is missing or not a local path; falling back to the HTML page');
+                $responseType = 'html';
+            }
+        }
 
         return new self(
             site: $resolvedSite,
@@ -128,7 +144,8 @@ final class FormGuard
             match: self::stringList($raw['match'] ?? []),
             skip: self::stringList($raw['skip'] ?? []),
             formId: \is_string($formValue) ? $formValue : 'default',
-            responseType: \is_string($responseValue) ? $responseValue : 'auto',
+            responseType: $responseType,
+            redirect: $redirect,
             checker: new SpamChecker($config),
             config: $config,
         );
@@ -296,6 +313,18 @@ final class FormGuard
             $type = $ajax || str_contains($accept, 'application/json') || preg_match('#/(api|ajax|json)(/|\.|$)#i', $uri) === 1
                 ? 'json'
                 : 'html';
+        }
+
+        if ($type === 'redirect' && $this->redirect !== null) {
+            return [
+                'status' => $this->redirect['status'],
+                'headers' => [
+                    'X-Spam-Guard' => 'blocked',
+                    'Cache-Control' => 'no-store',
+                    'Location' => self::redirectLocation($this->redirect),
+                ],
+                'body' => '',
+            ];
         }
 
         $headers = ['X-Spam-Guard' => 'blocked', 'Cache-Control' => 'no-store'];
@@ -468,6 +497,7 @@ final class FormGuard
             $this->skip,
             $formId,
             $this->responseType,
+            $this->redirect,
             $this->checker,
             $this->config,
         );
@@ -482,9 +512,59 @@ final class FormGuard
             skip: [],
             formId: 'default',
             responseType: 'auto',
+            redirect: null,
             checker: new SpamChecker(new Config()),
             config: new Config(),
         );
+    }
+
+    /**
+     * @return array{location: string, status: int, flag: string}|null null when the location is not a local path
+     */
+    private static function redirectOptions(mixed $raw): ?array
+    {
+        if (!\is_array($raw)) {
+            return null;
+        }
+
+        $location = \is_string($raw['location'] ?? null) ? trim($raw['location']) : '';
+        if ($location === '' || !str_starts_with($location, '/') || str_starts_with($location, '//')) {
+            return null;
+        }
+
+        $status = $raw['status'] ?? 303;
+        if (!\is_int($status) || $status < 300 || $status > 399) {
+            $status = 303;
+        }
+
+        $flag = $raw['flag'] ?? '';
+        if (!\is_string($flag)) {
+            $flag = '';
+        }
+
+        return ['location' => $location, 'status' => $status, 'flag' => trim($flag)];
+    }
+
+    /**
+     * @param array{location: string, status: int, flag: string} $redirect
+     */
+    private static function redirectLocation(array $redirect): string
+    {
+        if ($redirect['flag'] === '') {
+            return $redirect['location'];
+        }
+
+        $location = $redirect['location'];
+        $fragment = '';
+        $hash = strpos($location, '#');
+        if ($hash !== false) {
+            $fragment = substr($location, $hash);
+            $location = substr($location, 0, $hash);
+        }
+
+        $separator = str_contains($location, '?') ? '&' : '?';
+
+        return $location . $separator . rawurlencode($redirect['flag']) . '=1' . $fragment;
     }
 
     private static function detectSite(): string
