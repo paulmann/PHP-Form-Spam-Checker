@@ -425,17 +425,34 @@ final class Config
             'language' => [
                 'enabled' => false,
                 'mixed_script_score' => 20,
+                // Cap for the mixed-script contribution; missing-score
+                // contributions add up per field up to the check maximum of 100.
                 'max_score' => 40,
                 // Opt-in, disabled by default: require Cyrillic in name-like
                 // fields for Russian-language sites.
                 'require_cyrillic' => false,
                 'missing_score' => 40,
                 'min_letters' => 2,
+                // Legacy list form: fields governed by the global require_cyrillic
+                // / min_letters / missing_score. Replace with a map
+                // `field => [require_cyrillic, min_letters, missing_score,
+                // min_cyrillic_ratio]` to give fields their own rules (free text
+                // included).
                 'fields' => [
                     'name', 'fio', 'fullname', 'full_name', 'firstname', 'first_name',
                     'lastname', 'last_name', 'surname', 'secondname', 'second_name',
                     'middlename', 'middle_name', 'family', 'givenname', 'given_name',
                     'имя', 'фамилия', 'фио',
+                ],
+                // Fields the language check never inspects (neither the Cyrillic
+                // requirement nor mixed-script). The global fields.exclude applies too.
+                'exclude' => [],
+                // Mixed-script detection: an empty `fields` list means every
+                // non-excluded field, as in 2.3.0.
+                'mixed_script' => [
+                    'enabled' => true,
+                    'fields' => [],
+                    'exclude' => [],
                 ],
             ],
             'log' => [

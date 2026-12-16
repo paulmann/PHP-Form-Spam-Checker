@@ -7,36 +7,30 @@ namespace FormSpamChecker\Check;
 use FormSpamChecker\Config;
 use FormSpamChecker\Data\CheckOutcome;
 use FormSpamChecker\Data\RequestData;
+use FormSpamChecker\Support\FieldFilter;
+use FormSpamChecker\Support\LanguagePolicy;
 
 /**
  * Script analysis.
  *
- * Two independent signals, both off by default:
+ * Two independent signals, both off by default (`language.enabled`):
  *
  *  1. mixed-script detection ("Пpивет" mixes Cyrillic and Latin letters to
- *     evade keyword filters) — point-based;
- *  2. optional requirement that name fields contain Cyrillic (`require_cyrillic`
- *     + `fields`): a submission whose name/surname is Latin-only is suspicious
- *     (or spam, depending on `missing_score` vs the verdict thresholds).
+ *     evade keyword filters) — point-based; `language.mixed_script` can limit
+ *     it to chosen fields and exclude fields from it;
+ *  2. the Cyrillic requirement — per-field rules from `language.fields`: a
+ *     legacy list of name-like fields governed by the global `require_cyrillic`
+ *     / `min_letters` / `missing_score`, or a map `field => rules` where any
+ *     field — free-text `message` included — may carry its own
+ *     `require_cyrillic`, `min_letters`, `missing_score` and optional
+ *     `min_cyrillic_ratio`.
  *
- * Only configured name-like fields are examined for the Cyrillic requirement;
- * e-mail addresses, company names and free-text messages are never punished for
- * being Latin.
+ * Fields listed in `language.exclude` (and in the global `fields.exclude`) are
+ * never inspected by either signal. Empty values and values shorter than
+ * `min_letters` are not punished.
  */
 final readonly class LanguageCheck implements SpamCheckInterface
 {
-    /**
-     * Default name-like fields (normalised: lower-case, separators removed).
-     *
-     * @var list<string>
-     */
-    private const array DEFAULT_NAME_FIELDS = [
-        'name', 'fio', 'fullname', 'full_name', 'firstname', 'first_name',
-        'lastname', 'last_name', 'surname', 'secondname', 'second_name',
-        'middlename', 'middle_name', 'family', 'givenname', 'given_name',
-        'имя', 'фамилия', 'фио',
-    ];
-
     public function __construct(private Config $config) {}
 
     public function name(): string
@@ -50,42 +44,138 @@ final readonly class LanguageCheck implements SpamCheckInterface
             return CheckOutcome::ham($this->name(), 'disabled');
         }
 
+        $policy = LanguagePolicy::fromConfig($this->config);
+
         $score = 0;
         $reasons = [];
         $evidence = [];
 
-        $text = $data->text($this->config->excludedFields());
+        if ($policy->mixedScript['enabled']) {
+            $mixed = $this->mixedScript($data, $policy);
 
-        if ($text !== '') {
-            $words = preg_split('/[^\p{L}]+/u', $text, -1, PREG_SPLIT_NO_EMPTY);
-            $mixed = [];
-
-            foreach ($words === false ? [] : $words as $word) {
-                $hasCyrillic = preg_match('/\p{Cyrillic}/u', $word) === 1;
-                $hasLatin = preg_match('/[A-Za-z]/', $word) === 1;
-
-                if ($hasCyrillic && $hasLatin) {
-                    $mixed[] = $word;
-                }
-            }
-
-            if ($mixed !== []) {
-                $score += min(
-                    $this->config->int('language.max_score', 40),
-                    \count($mixed) * max(1, $this->config->int('language.mixed_script_score', 20)),
+            if ($mixed['words'] !== []) {
+                $wordCount = \count($mixed['words']);
+                $score += min($policy->maxScore, $wordCount * $policy->mixedScriptScore);
+                $reasons[] = \sprintf(
+                    '%d word(s) mix Cyrillic and Latin letters in field(s): %s',
+                    $wordCount,
+                    implode(', ', array_keys($mixed['fields'])),
                 );
-                $reasons[] = \sprintf('%d word(s) mix Cyrillic and Latin letters', \count($mixed));
-                $evidence['mixed_words'] = \array_slice($mixed, 0, 10);
+                $evidence['mixed_words'] = \array_slice($mixed['words'], 0, 10);
+                $evidence['mixed_fields'] = $mixed['fields'];
             }
         }
 
-        if ($this->config->bool('language.require_cyrillic', false)) {
-            $missing = $this->nameFieldsWithoutCyrillic($data);
+        if ($policy->fields !== []) {
+            $missing = [];
+            $lowRatio = [];
+            $details = [];
+
+            foreach ($data->fields as $field => $value) {
+                if (!\is_string($value)) {
+                    continue;
+                }
+
+                $normalised = FieldFilter::normalise($field);
+
+                if (\in_array($normalised, $policy->excluded, true)) {
+                    continue;
+                }
+
+                $rule = $policy->fields[$normalised] ?? null;
+
+                if ($rule === null) {
+                    continue;
+                }
+
+                $value = trim($value);
+
+                if ($value === '') {
+                    continue;
+                }
+
+                $letters = preg_match_all('/\p{L}/u', $value);
+
+                if ($letters === false || $letters < $rule['min_letters']) {
+                    continue;
+                }
+
+                $cyrillic = preg_match_all('/\p{Cyrillic}/u', $value);
+                $cyrillic = $cyrillic === false ? 0 : $cyrillic;
+                $ratio = round($cyrillic / max(1, $letters), 4);
+
+                $reason = '';
+                if ($rule['require_cyrillic'] && $cyrillic === 0) {
+                    $reason = 'no_cyrillic';
+                } elseif (
+                    $rule['min_cyrillic_ratio'] !== null
+                    && $rule['min_cyrillic_ratio'] > 0.0
+                    && $ratio < $rule['min_cyrillic_ratio']
+                ) {
+                    $reason = 'low_cyrillic_ratio';
+                }
+
+                if ($reason === '') {
+                    continue;
+                }
+
+                $score += $rule['missing_score'];
+                $details[$field] = [
+                    'letters' => $letters,
+                    'cyrillic' => $cyrillic,
+                    'ratio' => $ratio,
+                    'reason' => $reason,
+                    'min_letters' => $rule['min_letters'],
+                    'min_cyrillic_ratio' => $rule['min_cyrillic_ratio'],
+                    'missing_score' => $rule['missing_score'],
+                ];
+
+                if ($reason === 'no_cyrillic') {
+                    $missing[$field] = $details[$field];
+                } else {
+                    $lowRatio[$field] = $details[$field];
+                }
+            }
 
             if ($missing !== []) {
-                $score += \count($missing) * max(1, $this->config->int('language.missing_score', 40));
-                $reasons[] = \sprintf('%d name field(s) contain no Cyrillic letters', \count($missing));
-                $evidence['fields_without_cyrillic'] = $missing;
+                $parts = [];
+                foreach ($missing as $field => $detail) {
+                    $parts[] = \sprintf(
+                        '"%s" (%d letters, %d Cyrillic, ratio %.2f)',
+                        $field,
+                        $detail['letters'],
+                        $detail['cyrillic'],
+                        $detail['ratio'],
+                    );
+                }
+
+                $reasons[] = \sprintf('%d name field(s) contain no Cyrillic letters: %s', \count($missing), implode('; ', $parts));
+                $evidence['fields_without_cyrillic'] = array_keys($missing);
+            }
+
+            if ($lowRatio !== []) {
+                $parts = [];
+                foreach ($lowRatio as $field => $detail) {
+                    $parts[] = \sprintf(
+                        '"%s" (%d letters, %d Cyrillic, ratio %.2f < %.2f)',
+                        $field,
+                        $detail['letters'],
+                        $detail['cyrillic'],
+                        $detail['ratio'],
+                        $detail['min_cyrillic_ratio'] ?? 0.0,
+                    );
+                }
+
+                $reasons[] = \sprintf(
+                    '%d field(s) have a Cyrillic ratio below the minimum: %s',
+                    \count($lowRatio),
+                    implode('; ', $parts),
+                );
+                $evidence['fields_low_cyrillic_ratio'] = array_keys($lowRatio);
+            }
+
+            if ($details !== []) {
+                $evidence['field_details'] = $details;
             }
         }
 
@@ -95,42 +185,41 @@ final readonly class LanguageCheck implements SpamCheckInterface
 
         return CheckOutcome::suspicious(
             $this->name(),
-            min(
-                max(1, $this->config->int('language.max_score', 40)),
-                $score,
-            ),
+            min(100, $score),
             implode('; ', $reasons),
             $evidence,
         );
     }
 
     /**
-     * Configured name fields that contain enough letters and none of them
-     * Cyrillic. Field names are compared ignoring case and separators, so
-     * `first_name`, `firstName` and `FirstName` all match.
+     * Mixed-script words grouped by field, limited to the fields selected by
+     * `language.mixed_script.fields` and skipping excluded ones.
      *
-     * @return list<string>
+     * @return array{
+     *     words: list<string>,
+     *     fields: array<string, array{words: list<string>, letters: int, cyrillic: int, ratio: float}>
+     * }
      */
-    private function nameFieldsWithoutCyrillic(RequestData $data): array
+    private function mixedScript(RequestData $data, LanguagePolicy $policy): array
     {
-        $configured = $this->config->array('language.fields', []);
-        $wanted = [];
+        $excluded = array_fill_keys([...$policy->excluded, ...$policy->mixedScript['exclude']], true);
+        $include = array_fill_keys($policy->mixedScript['fields'], true);
 
-        foreach ($configured === [] ? self::DEFAULT_NAME_FIELDS : $configured as $field) {
-            if (\is_string($field) && $field !== '') {
-                $wanted[$this->normaliseField($field)] = true;
-            }
-        }
-
-        $minLetters = max(1, $this->config->int('language.min_letters', 2));
-        $missing = [];
+        $allWords = [];
+        $fields = [];
 
         foreach ($data->fields as $field => $value) {
             if (!\is_string($value)) {
                 continue;
             }
 
-            if (!isset($wanted[$this->normaliseField($field)])) {
+            $normalised = FieldFilter::normalise($field);
+
+            if (isset($excluded[$normalised])) {
+                continue;
+            }
+
+            if ($include !== [] && !isset($include[$normalised])) {
                 continue;
             }
 
@@ -140,22 +229,36 @@ final readonly class LanguageCheck implements SpamCheckInterface
                 continue;
             }
 
-            $letters = preg_match_all('/\p{L}/u', $value);
+            $parts = preg_split('/[^\p{L}]+/u', $value, -1, PREG_SPLIT_NO_EMPTY);
+            $mixed = [];
 
-            if ($letters === false || $letters < $minLetters) {
+            foreach ($parts === false ? [] : $parts as $word) {
+                if (preg_match('/\p{Cyrillic}/u', $word) === 1 && preg_match('/[A-Za-z]/', $word) === 1) {
+                    $mixed[] = $word;
+                }
+            }
+
+            if ($mixed === []) {
                 continue;
             }
 
-            if (preg_match('/\p{Cyrillic}/u', $value) !== 1) {
-                $missing[] = $field;
+            $letters = preg_match_all('/\p{L}/u', $value);
+            $letters = $letters === false ? 0 : $letters;
+            $cyrillic = preg_match_all('/\p{Cyrillic}/u', $value);
+            $cyrillic = $cyrillic === false ? 0 : $cyrillic;
+
+            $fields[$field] = [
+                'words' => $mixed,
+                'letters' => $letters,
+                'cyrillic' => $cyrillic,
+                'ratio' => round($cyrillic / max(1, $letters), 4),
+            ];
+
+            foreach ($mixed as $word) {
+                $allWords[] = $word;
             }
         }
 
-        return $missing;
-    }
-
-    private function normaliseField(string $field): string
-    {
-        return strtolower((string) preg_replace('/[^A-Za-zА-Яа-я0-9]+/u', '', $field));
+        return ['words' => $allWords, 'fields' => $fields];
     }
 }

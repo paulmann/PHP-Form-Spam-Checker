@@ -6,6 +6,36 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Per-field language rules** (`language.fields` as a map): any field — free
+  text `message` included — can carry its own `require_cyrillic`,
+  `min_letters`, `missing_score` and optional `min_cyrillic_ratio` (Cyrillic
+  letters / all letters in the field); missing keys fall back to the global
+  `language.*` settings. `language.exclude` removes a field from both language
+  signals, `language.mixed_script.fields` / `exclude` limit the mixed-script
+  scan to chosen fields (an empty list keeps the 2.3.0 behaviour of scanning
+  every non-excluded field), and `language.mixed_script.enabled` switches that
+  signal off. The legacy list form of `language.fields` keeps working.
+- The language `reason` and `evidence` name the field, its letter count, its
+  Cyrillic count and the ratio: `fields_without_cyrillic`,
+  `fields_low_cyrillic_ratio`, `field_details`, `mixed_fields`, `mixed_words`.
+
+### Changed
+
+- `language.max_score` caps the mixed-script contribution; per-field
+  `missing_score` values add up per field (up to 100). A field configured with
+  `missing_score => 60` therefore reaches the spam threshold even with the
+  default `max_score` 40.
+- Invalid `language` configuration (`min_letters` < 1, a ratio outside 0..1,
+  unexpected types) no longer risks a broken check: the offending rule is
+  dropped or corrected, a `[language] configuration: …` warning goes to
+  `error_log()`, and the check runs fail-open.
+- `language.fields` may name free-text fields explicitly (for example
+  `message` with `min_letters => 10` and `missing_score => 40`); the
+  documentation no longer claims that free text is never checked — it is
+  checked only when the field is chosen on purpose.
+
 ## [2.3.0] - 2026-12-11
 
 ### Added

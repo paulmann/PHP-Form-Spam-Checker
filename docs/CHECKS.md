@@ -198,10 +198,37 @@ times.
 
 ### language
 
-Words that mix Cyrillic and Latin letters (homoglyph evasion). Disabled by
-default because brand names and transliterations sometimes mix alphabets.
+Two opt-in signals, both disabled by default (`language.enabled` false):
 
-- **Config:** `language.mixed_script_score` 20, `max_score` 40.
+- **mixed-script** — words that mix Cyrillic and Latin letters (homoglyph
+  evasion), `mixed_script_score` 20 each, capped by `max_score` (40).
+  `language.mixed_script.fields` limits the scan to chosen fields (empty = every
+  non-excluded field, the 2.3.0 behaviour); `language.mixed_script.exclude` and
+  `language.exclude` skip fields.
+- **Cyrillic requirement** — per-field rules from `language.fields`: the legacy
+  list of name-like fields driven by the global `require_cyrillic` /
+  `min_letters` / `missing_score`, or a map `field => rules` where every field —
+  free-text `message` included — can require Cyrillic, set its own
+  `min_letters` and `missing_score`, and optionally `min_cyrillic_ratio`
+  (Cyrillic letters / all letters in the field). Empty values and values
+  shorter than `min_letters` are not punished; a field with letters and no
+  Cyrillic adds its `missing_score` (60 = spam on its own, 40 = suspicious).
+  Free text is checked **only when the field is named explicitly** in the map;
+  fields in `language.exclude` or the global `fields.exclude` are never
+  inspected by either signal.
+- **Evidence:** the reason and `evidence` name the field, its letter count,
+  its Cyrillic count and the ratio (`fields_without_cyrillic`,
+  `fields_low_cyrillic_ratio`, `field_details`, `mixed_fields`, `mixed_words`).
+- **Field names** are compared ignoring case and `_`/`-`; the configured map key
+  `first_name` matches `FirstName` and `firstName`.
+- **Fail-open:** invalid configuration (`min_letters` < 1, ratio outside 0..1,
+  unexpected types) logs `[language] configuration: …` and drops or corrects
+  the offending rule instead of throwing.
+- **False positives:** brand names, transliterations and Latin-only replies
+  from foreign clients. Tune per field: raise `min_letters` for free text,
+  keep `missing_score` at 40 for a “suspicious” signal, and list technical
+  fields (`email`, `phone`, `topic`, `page_url`) in `language.exclude`.
+- **Config:** see [CONFIG.md](CONFIG.md#language-rules-language).
 
 ## Behavioural: JS challenge
 

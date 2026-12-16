@@ -54,15 +54,33 @@ return [
         'disposable_domains' => [],
     ],
 
-    // Language heuristics: mixed-script scoring and the optional Cyrillic
-    // requirement. Both are disabled by default and are opt-in per site.
+    // Language heuristics: mixed-script scoring and the Cyrillic requirement.
+    // Both are disabled by default and are opt-in per site.
     'language' => [
         'enabled' => false,
         'require_cyrillic' => false,
-        // Russian-language form: require a Cyrillic letter in name-like fields.
-        // 60 makes a Latin-only name alone reach the spam threshold; 40 keeps it
-        // at "suspicious". Leave the section disabled unless the site needs it.
+        // Legacy list form: Russian-language form — require a Cyrillic letter
+        // in name-like fields. 60 makes a Latin-only name alone reach the spam
+        // threshold; 40 keeps it at "suspicious". Leave the section disabled
+        // unless the site needs it.
         // 'missing_score' => 60,
+        //
+        // Per-field form (2.4+): any field, free text included, gets its own
+        // rule; missing keys fall back to the global language.* settings.
+        // Fields listed in `exclude` (and in fields.exclude above) are never
+        // inspected by either signal. Field names ignore case and separators.
+        // 'fields' => [
+        //     'name' => ['require_cyrillic' => true, 'min_letters' => 2, 'missing_score' => 60],
+        //     'message' => [
+        //         'require_cyrillic' => true,
+        //         'min_letters' => 10,
+        //         'missing_score' => 40,
+        //         // 'min_cyrillic_ratio' => 0.15, // Cyrillic letters / all letters in the field
+        //     ],
+        // ],
+        // 'exclude' => ['email', 'phone', 'topic', 'page_url'],
+        // // Mixed-script words ("Пpивет"): empty `fields` = every non-excluded field.
+        // 'mixed_script' => ['enabled' => true, 'fields' => ['name', 'message']],
     ],
 
     // File storage: the default works on shared hosting without Redis.

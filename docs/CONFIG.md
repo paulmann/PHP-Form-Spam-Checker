@@ -156,7 +156,25 @@ guards therefore read the same file.
     'language' => [
         'enabled' => false,
         'mixed_script_score' => 20,
-        'max_score' => 40,
+        'max_score' => 40,           // cap for the mixed-script contribution
+        'require_cyrillic' => false,
+        'missing_score' => 40,
+        'min_letters' => 2,
+        // Legacy list of fields governed by the global require_cyrillic /
+        // min_letters / missing_score. Replace with a map field => rules
+        // (see "Language rules" below) to give fields their own rules.
+        'fields' => [
+            'name', 'fio', 'fullname', 'full_name', 'firstname', 'first_name',
+            'lastname', 'last_name', 'surname', 'secondname', 'second_name',
+            'middlename', 'middle_name', 'family', 'givenname', 'given_name',
+            'имя', 'фамилия', 'фио',
+        ],
+        'exclude' => [],             // never inspected by the language check
+        'mixed_script' => [
+            'enabled' => true,       // empty fields = every non-excluded field
+            'fields' => [],
+            'exclude' => [],
+        ],
     ],
 
     // --------------------------------------------------------------- pipeline
@@ -429,14 +447,80 @@ Banned IPs live in the same storage as rate-limit counters (`storage.*`), so
 `ban:<ip>` entries expire with `autoban.ttl`. `AutoBan::unban()` removes an
 entry; a failed storage call never blocks a form.
 
-`language.*` (2.1.2): `enabled` (false), `mixed_script_score` (20), `max_score` (40),
-`require_cyrillic` (false), `missing_score` (40), `min_letters` (2) and
-`fields` (name-like fields: `name`, `fio`, `first_name`, `last_name`, `surname`,
-`имя`, `фамилия`, `фио`, …; compared ignoring case and `_`/`-`). The whole
-section is **off by default** and is opt-in per site: set `enabled` and
-`require_cyrillic` to `true` in the site's own configuration, then a field with
-letters but no Cyrillic adds `missing_score` points. Use `60` where a Latin-only
-name alone should reach the spam threshold; `40` keeps it at "suspicious".
+### Language rules (`language.*`)
+
+The whole section is **off by default** and is opt-in per site. Two signals live
+here: mixed-script detection (“Пpивет” mixes Cyrillic and Latin letters) and
+the Cyrillic requirement, now configurable per field.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `language.enabled` | `false` | master switch for the check |
+| `language.mixed_script_score` | `20` | points per mixed-script word |
+| `language.max_score` | `40` | cap for the mixed-script contribution (1–100); missing-score contributions add up per field up to 100 |
+| `language.require_cyrillic` | `false` | global switch used by the legacy `fields` list and as the default for map entries |
+| `language.missing_score` | `40` | global default for a field without Cyrillic; `60` where a Latin-only name alone must reach the spam threshold |
+| `language.min_letters` | `2` | global default: a value with fewer letters is not punished |
+| `language.fields` | name-like fields | list (legacy) or map `field => rules` |
+| `language.exclude` | `[]` | fields the language check never inspects (neither signal); `fields.exclude` applies too |
+| `language.mixed_script.enabled` | `true` | mixed-script detection (a boolean `language.mixed_script` is also accepted) |
+| `language.mixed_script.fields` | `[]` | fields for mixed-script; empty = every non-excluded field (2.3.0 behaviour) |
+| `language.mixed_script.exclude` | `[]` | fields excluded from mixed-script only |
+
+**`language.fields` as a list** (legacy, 2.3.0): the listed fields require
+Cyrillic when the global `require_cyrillic` is `true`; `min_letters` and
+`missing_score` come from the global keys. An empty list means the built-in
+name fields (`name`, `fio`, `first_name`, `last_name`, `surname`, `имя`,
+`фамилия`, `фио`, …).
+
+**`language.fields` as a map** — each field carries its own rule; any field,
+free-text `message` included, can be named explicitly:
+
+```php
+'language' => [
+    'enabled' => true,
+    'fields' => [
+        'name' => [
+            'require_cyrillic' => true,
+            'min_letters' => 2,
+            'missing_score' => 60,        // a Latin-only name alone is spam
+        ],
+        'message' => [
+            'require_cyrillic' => true,
+            'min_letters' => 10,          // short replies are not punished
+            'missing_score' => 40,        // suspicious, the mail still goes through
+            'min_cyrillic_ratio' => 0.15, // Cyrillic letters / all letters in the field
+        ],
+    ],
+    'exclude' => ['email', 'phone', 'topic', 'page_url'],
+    'mixed_script' => ['enabled' => true, 'fields' => ['name', 'message']],
+],
+```
+
+- A map entry may be `true`/`false` (shorthand for `require_cyrillic`) or an
+  array with any subset of `require_cyrillic`, `min_letters`, `missing_score`,
+  `min_cyrillic_ratio`; missing keys fall back to the global `language.*`
+  settings.
+- A field is checked only when `require_cyrillic` is `true` (or
+  `min_cyrillic_ratio` > 0): the value must have at least `min_letters` letters,
+  and is penalised when it has no Cyrillic letter or when the Cyrillic share of
+  its letters is below `min_cyrillic_ratio`. Empty values and values without
+  letters are not punished.
+- `missing_score` adds up per failing field (capped at 100).
+- Field names are compared ignoring case and separators: `first_name`,
+  `firstName`, `FirstName` are one field.
+- `language.exclude` and the global `fields.exclude` remove a field from both
+  signals; `mixed_script.exclude` removes it from mixed-script only.
+- `forms.<id>.language` overrides these settings through the usual recursive
+  merge; lists are replaced, map entries merge per field (set
+  `require_cyrillic => false` to disable a field for one form).
+- The reason and `evidence` name the field, its letter count, its Cyrillic
+  count and the ratio (`fields_without_cyrillic`,
+  `fields_low_cyrillic_ratio`, `field_details`, `mixed_fields`).
+- Invalid values (`min_letters` < 1, a ratio outside 0..1, unexpected types) do
+  not break the check: the rule is dropped or corrected, a line
+  `[language] configuration: …` goes to `error_log()`, and the check continues
+  fail-open. `bin/spam-doctor` reports the same warnings before traffic.
 
 ## Registry of rejected forms (2.2)
 
