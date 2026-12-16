@@ -7,6 +7,7 @@ namespace FormSpamChecker\Check;
 use FormSpamChecker\Config;
 use FormSpamChecker\Data\CheckOutcome;
 use FormSpamChecker\Data\RequestData;
+use FormSpamChecker\Support\FieldFilter;
 
 /**
  * Spam-keyword scoring over the submitted text.
@@ -30,19 +31,7 @@ final readonly class KeywordCheck implements SpamCheckInterface
             return CheckOutcome::ham($this->name(), 'disabled');
         }
 
-        $exclude = $this->config->excludedFields();
-        $scanFields = $this->config->array('keywords.scan_fields', []);
-        $content = $data->content($exclude);
-
-        if ($scanFields !== []) {
-            $allowed = [];
-            foreach ($scanFields as $field) {
-                if (\is_string($field) && isset($content[$field])) {
-                    $allowed[$field] = $content[$field];
-                }
-            }
-            $content = $allowed;
-        }
+        $content = FieldFilter::forCheck($this->config, 'keywords', 'keywords.scan_fields')->select($data, $this->config);
 
         if ($content === []) {
             return CheckOutcome::ham($this->name(), 'no text to scan');

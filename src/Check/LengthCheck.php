@@ -8,6 +8,7 @@ use FormSpamChecker\Config;
 use FormSpamChecker\Data\CheckOutcome;
 use FormSpamChecker\Data\CheckStatus;
 use FormSpamChecker\Data\RequestData;
+use FormSpamChecker\Support\FieldFilter;
 
 /**
  * Field length and control characters: oversized payloads are an attack or spam,
@@ -33,7 +34,9 @@ final readonly class LengthCheck implements SpamCheckInterface
         $score = 0;
         $evidence = [];
 
-        foreach ($data->content($this->config->excludedFields()) as $field => $value) {
+        $selected = FieldFilter::forCheck($this->config, 'length')->select($data, $this->config);
+
+        foreach ($selected as $field => $value) {
             if (preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', $value) === 1) {
                 return new CheckOutcome(
                     $this->name(),

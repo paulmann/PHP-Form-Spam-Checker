@@ -7,6 +7,7 @@ namespace FormSpamChecker\Check;
 use FormSpamChecker\Config;
 use FormSpamChecker\Data\CheckOutcome;
 use FormSpamChecker\Data\RequestData;
+use FormSpamChecker\Support\FieldFilter;
 use FormSpamChecker\Support\Patterns;
 
 /**
@@ -27,7 +28,8 @@ final readonly class LinkCheck implements SpamCheckInterface
             return CheckOutcome::ham($this->name(), 'disabled');
         }
 
-        $text = $data->text($this->config->excludedFields());
+        $selected = FieldFilter::forCheck($this->config, 'links')->select($data, $this->config);
+        $text = implode("\n", $selected);
 
         if ($text === '') {
             return CheckOutcome::ham($this->name(), 'no text to scan');

@@ -15,9 +15,11 @@ upgrades.
 - [Environment variables](#environment-variables)
 - [Storage and cache paths](#storage-and-cache-paths)
 - [Field exclusions](#field-exclusions)
+- [Field selection for text checks](#field-selection-for-text-checks)
 - [Logging](#logging)
 - [Shared-guard site configuration](#shared-guard-site-configuration)
 - [Fail2Ban and auto-ban (2.1)](#fail2ban-and-auto-ban-21)
+- [Language rules (`language.*`)](#language-rules-language)
 - [Registry of rejected forms (2.2)](#registry-of-rejected-forms-22)
 
 ## Accessing configuration in code
@@ -112,7 +114,9 @@ guards therefore read the same file.
         'patterns' => [],            // raw PCRE, applied to the normalised text
         'per_hit' => 12,
         'max_score' => 90,
-        'scan_fields' => [],         // empty = all non-excluded fields
+        'scan_fields' => [],         // legacy include-only list, empty = all fields
+        'fields' => [],              // list or {include, exclude}; see Field selection
+        'exclude' => [],
     ],
     'links' => [
         'enabled' => true,
@@ -121,6 +125,8 @@ guards therefore read the same file.
         'shortener_score' => 35,
         'shorteners' => [/* bit.ly, tinyurl.com, ... */],
         'obfuscated_score' => 25,
+        'fields' => [],              // list or {include, exclude}
+        'exclude' => [],             // e.g. ['page_url'] — this check only
     ],
     'sql_injection' => [
         'enabled' => true,
@@ -145,6 +151,8 @@ guards therefore read the same file.
         'score' => 30,
         'hard_max' => 20000,
         'hard_score' => 100,
+        'fields' => [],              // list or {include, exclude}
+        'exclude' => [],
     ],
     'repetition' => [
         'enabled' => true,
@@ -152,6 +160,8 @@ guards therefore read the same file.
         'min_word_repeats' => 4,
         'score' => 25,
         'max_score' => 60,
+        'fields' => [],              // list or {include, exclude}
+        'exclude' => [],
     ],
     'language' => [
         'enabled' => false,
@@ -375,6 +385,33 @@ selects): `website`, `_fs_hp`, `_fs_ts`, `consent`, `promo`, `tariff`, `device`,
 Dynamic honeypot names (`_hp_<hash>`) and JS challenge fields (`_js`,
 `_js_token`) are excluded automatically by the checks that need it; the
 `BayesCheck` also strips them from the classified text.
+
+## Field selection for text checks
+
+The text checks `keywords`, `links`, `length` and `repetition` (and the language
+rules, see below) accept the same selector:
+
+```php
+'links' => [
+    'max' => 2,
+    // list = include only these fields
+    'fields' => ['message', 'comment'],
+    // or a map: include + exclude
+    // 'fields' => ['include' => ['message'], 'exclude' => ['page_url']],
+    'exclude' => ['page_url'],   // dropped from this check only
+],
+```
+
+- `fields` as a list (or a single name) limits the check to those fields; a map
+  `{include, exclude}` does both. An empty list means every field.
+- `exclude` drops fields from that check only; the global `fields.exclude`
+  always wins, so a globally excluded field is never inspected.
+- Field names are compared ignoring case and separators: `page_url` and
+  `pageUrl` are the same field.
+- `keywords.scan_fields` is still honoured as the legacy include-only list and
+  is used when `keywords.fields` gives no include list.
+- Security checks (`xss`, `sql_injection`) ignore these selectors and scan
+  every field that is not globally excluded.
 
 ## Logging
 

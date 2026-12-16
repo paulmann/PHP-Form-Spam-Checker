@@ -7,6 +7,7 @@ namespace FormSpamChecker\Check;
 use FormSpamChecker\Config;
 use FormSpamChecker\Data\CheckOutcome;
 use FormSpamChecker\Data\RequestData;
+use FormSpamChecker\Support\FieldFilter;
 
 /**
  * Repetition heuristics: keyboard mashing and duplicated words are typical of
@@ -27,7 +28,7 @@ final readonly class RepetitionCheck implements SpamCheckInterface
             return CheckOutcome::ham($this->name(), 'disabled');
         }
 
-        $text = $data->text($this->config->excludedFields());
+        $text = implode("\n", FieldFilter::forCheck($this->config, 'repetition')->select($data, $this->config));
 
         if ($text === '') {
             return CheckOutcome::ham($this->name(), 'no text to scan');

@@ -132,6 +132,7 @@ Increments a per-IP counter in durable storage; exceeding `max` inside
 
 - **False positives:** legitimate long messages; raise `length.max` for a form
   that accepts long descriptions.
+- **Config:** `length.max` 5000, `hard_max` 20000; field selection `length.fields` / `length.exclude` (see [CONFIG.md](CONFIG.md#field-selection-for-text-checks)).
 
 ### sql_injection
 
@@ -165,7 +166,9 @@ Counts `http(s)://`, `www.` links, shortener hosts and obfuscated spellings
 - **False positives:** support requests quoting several URLs. Set `links.max`
   per form or disable the check for that form.
 - **Config:** `links.max` 2, `score_per_extra` 15, `shortener_score` 35,
-  `obfuscated_score` 25.
+  `obfuscated_score` 25; field selection `links.fields` / `links.exclude` — the
+  check no longer needs a global `fields.exclude` entry for `page_url`
+  ([CONFIG.md](CONFIG.md#field-selection-for-text-checks)).
 
 ### keywords
 
@@ -175,7 +178,9 @@ threshold decides.
 
 - **False positives:** a B2B message mentioning "кредит" or "seo". Review the
   starter list and keep project-specific vocabularies short and precise.
-- **Config:** `keywords.per_hit` 12, `max_score` 90, `scan_fields`.
+- **Config:** `keywords.per_hit` 12, `max_score` 90, `scan_fields` (legacy) and
+  `keywords.fields` / `keywords.exclude`
+  ([CONFIG.md](CONFIG.md#field-selection-for-text-checks)).
 
 ### email
 
@@ -195,6 +200,8 @@ times.
 
 - **False positives:** "Очень очень очень нужно" — rare; keep scores moderate
   (`score` 25, `max_score` 60).
+- **Config:** `repetition.fields` / `repetition.exclude`
+  ([CONFIG.md](CONFIG.md#field-selection-for-text-checks)).
 
 ### language
 

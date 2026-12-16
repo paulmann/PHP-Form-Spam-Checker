@@ -8,6 +8,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Unified field selection for text checks:** `keywords`, `links`, `length`
+  and `repetition` accept `fields` (a list or `{include, exclude}`) and
+  `exclude`, matched ignoring case and separators; `keywords.scan_fields` and
+  the global `fields.exclude` keep working, and the security checks (`xss`,
+  `sql_injection`) still scan every non-excluded field. A field can now be
+  dropped from one check (for example `links.exclude => ['page_url']`) without
+  a global `fields.exclude` entry.
 - **Per-field language rules** (`language.fields` as a map): any field — free
   text `message` included — can carry its own `require_cyrillic`,
   `min_letters`, `missing_score` and optional `min_cyrillic_ratio` (Cyrillic

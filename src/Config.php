@@ -378,6 +378,10 @@ final class Config
                 'per_hit' => 12,
                 'max_score' => 90,
                 'scan_fields' => [],
+                // Unified selection (2.4): list or {include, exclude}; `scan_fields`
+                // stays as the legacy include-only key.
+                'fields' => [],
+                'exclude' => [],
             ],
             'links' => [
                 'enabled' => true,
@@ -390,6 +394,8 @@ final class Config
                     'rebrand.ly', 'adf.ly', 'shorte.st', 'u.to', 'qps.ru',
                 ],
                 'obfuscated_score' => 25,
+                'fields' => [],
+                'exclude' => [],
             ],
             'sql_injection' => [
                 'enabled' => true,
@@ -414,6 +420,8 @@ final class Config
                 'score' => 30,
                 'hard_max' => 20000,
                 'hard_score' => 100,
+                'fields' => [],
+                'exclude' => [],
             ],
             'repetition' => [
                 'enabled' => true,
@@ -421,6 +429,8 @@ final class Config
                 'min_word_repeats' => 4,
                 'score' => 25,
                 'max_score' => 60,
+                'fields' => [],
+                'exclude' => [],
             ],
             'language' => [
                 'enabled' => false,
