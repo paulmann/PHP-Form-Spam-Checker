@@ -241,15 +241,15 @@ flowchart TD
 
 ## 数字一览
 
-数字取自 2026-12-16、提交 `4ba79a8` 的仓库树；每项数字都注明了生成它的命令。
+数字取自 2026-12-16、提交 `73fa0c5` 的仓库树；每项数字都注明了生成它的命令。
 
 | 维度 | 数量 | 统计来源 |
 |---|---|---|
-| PHP 源文件 / 行数 | 102 / 15,196 | `find src -name '*.php'` 以及 `src/` 上的 `wc -l` |
+| PHP 源文件 / 行数 | 102 / 15,214 | `find src -name '*.php'` 以及 `src/` 上的 `wc -l` |
 | 流水线检查 | 20 | `src/Check/` 下的文件数减去 `SpamCheckInterface.php` |
 | WAF 规则 | 9 | `src/Waf/Rules/` 下的文件数 |
-| 测试方法 | 680 | `tests/` 下 `public function test` 声明数 |
-| 测试套件 | 684 个测试 / 2,793 条断言 | 2026-12-16 运行 `php vendor/bin/phpunit`（PHPUnit 13.4.5） |
+| 测试方法 | 693 | `tests/` 下 `public function test` 声明数 |
+| 测试套件 | 697 个测试 / 2,893 条断言 | 2026-12-16 运行 `php vendor/bin/phpunit`（PHPUnit 13.4.5） |
 | 英文文档页 | 7 | `docs/*.md`，不含 `*.ru.md` |
 | 运行时 Composer 依赖 | 0 | `composer.json` 中的 `require`（仅 PHP 扩展） |
 | 支持的 PHP | 8.5+ | `composer.json` 的 `require.php`；CI 矩阵 `8.5.12` 和 `8.5` |

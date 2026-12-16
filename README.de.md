@@ -263,16 +263,16 @@ der Pipeline — siehe [docs/CHECKS.md](docs/CHECKS.md#dkim).
 
 ## In Zahlen
 
-Gemessen aus dem Repository-Baum am 2026-12-16 beim Commit `4ba79a8`; zu jeder
+Gemessen aus dem Repository-Baum am 2026-12-16 beim Commit `73fa0c5`; zu jeder
 Zahl steht der Befehl, der sie erzeugt hat.
 
 | Fläche | Anzahl | Gemessen aus |
 |---|---|---|
-| PHP-Quelldateien / Zeilen | 102 / 15,196 | `find src -name '*.php'` und `wc -l` über `src/` |
+| PHP-Quelldateien / Zeilen | 102 / 15,214 | `find src -name '*.php'` und `wc -l` über `src/` |
 | Prüfungen in der Pipeline | 20 | Dateien in `src/Check/` ohne `SpamCheckInterface.php` |
 | WAF-Regeln | 9 | Dateien in `src/Waf/Rules/` |
-| Testmethoden | 680 | `public function test`-Deklarationen unter `tests/` |
-| Testsuite | 684 Tests / 2,793 Assertions | `php vendor/bin/phpunit` am 2026-12-16 (PHPUnit 13.4.5) |
+| Testmethoden | 693 | `public function test`-Deklarationen unter `tests/` |
+| Testsuite | 697 Tests / 2,893 Assertions | `php vendor/bin/phpunit` am 2026-12-16 (PHPUnit 13.4.5) |
 | Englische Dokumentationsseiten | 7 | `docs/*.md` ohne `*.ru.md` |
 | Composer-Abhängigkeiten zur Laufzeit | 0 | `require` in `composer.json` (nur PHP-Erweiterungen) |
 | Unterstütztes PHP | 8.5+ | `require.php` in `composer.json`; CI-Matrix `8.5.12` und `8.5` |

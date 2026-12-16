@@ -265,16 +265,16 @@ del flujo — consulta [docs/CHECKS.md](docs/CHECKS.md#dkim).
 
 ## En cifras
 
-Medido a partir del árbol del repositorio el 2026-12-16 en el commit `4ba79a8`; cada cifra
+Medido a partir del árbol del repositorio el 2026-12-16 en el commit `73fa0c5`; cada cifra
 indica el comando que la generó.
 
 | Superficie | Cantidad | Medido con |
 |---|---|---|
-| Archivos / líneas de código PHP | 102 / 15,196 | `find src -name '*.php'` y `wc -l` sobre `src/` |
+| Archivos / líneas de código PHP | 102 / 15,214 | `find src -name '*.php'` y `wc -l` sobre `src/` |
 | Comprobaciones del flujo | 20 | archivos en `src/Check/` menos `SpamCheckInterface.php` |
 | Reglas WAF | 9 | archivos en `src/Waf/Rules/` |
-| Métodos de prueba | 680 | declaraciones `public function test` en `tests/` |
-| Suite de pruebas | 684 pruebas / 2,793 aserciones | `php vendor/bin/phpunit` el 2026-12-16 (PHPUnit 13.4.5) |
+| Métodos de prueba | 693 | declaraciones `public function test` en `tests/` |
+| Suite de pruebas | 697 pruebas / 2,893 aserciones | `php vendor/bin/phpunit` el 2026-12-16 (PHPUnit 13.4.5) |
 | Páginas de documentación en inglés | 7 | `docs/*.md` excluyendo `*.ru.md` |
 | Dependencias de Composer en tiempo de ejecución | 0 | `require` en `composer.json` (solo extensiones PHP) |
 | PHP compatible | 8.5+ | `require.php` en `composer.json`; matriz de CI `8.5.12` y `8.5` |

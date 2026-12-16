@@ -260,16 +260,16 @@ yet — see [docs/CHECKS.md](docs/CHECKS.md#dkim).
 
 ## By the numbers
 
-Measured from the repository tree on 2026-12-16 at commit `4ba79a8`; each figure
+Measured from the repository tree on 2026-12-16 at commit `73fa0c5`; each figure
 names the command that produced it.
 
 | Surface | Count | Measured from |
 |---|---|---|
-| PHP source files / lines | 102 / 15,196 | `find src -name '*.php'` and `wc -l` over `src/` |
+| PHP source files / lines | 102 / 15,214 | `find src -name '*.php'` and `wc -l` over `src/` |
 | Pipeline checks | 20 | files in `src/Check/` minus `SpamCheckInterface.php` |
 | WAF rules | 9 | files in `src/Waf/Rules/` |
-| Test methods | 680 | `public function test` declarations under `tests/` |
-| Test suite | 684 tests / 2,793 assertions | `php vendor/bin/phpunit` on 2026-12-16 (PHPUnit 13.4.5) |
+| Test methods | 693 | `public function test` declarations under `tests/` |
+| Test suite | 697 tests / 2,893 assertions | `php vendor/bin/phpunit` on 2026-12-16 (PHPUnit 13.4.5) |
 | English documentation pages | 7 | `docs/*.md` excluding `*.ru.md` |
 | Runtime Composer dependencies | 0 | `require` in `composer.json` (PHP extensions only) |
 | Supported PHP | 8.5+ | `require.php` in `composer.json`; CI matrix `8.5.12` and `8.5` |
