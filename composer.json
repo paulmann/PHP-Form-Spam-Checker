@@ -65,6 +65,7 @@
         "bin/spam-check",
         "bin/waf-check",
         "bin/spam-train",
+        "bin/spam-doctor",
         "bin/rejected-forms"
     ],
     "scripts": {

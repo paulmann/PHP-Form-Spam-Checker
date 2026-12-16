@@ -1,0 +1,378 @@
+<?php
+
+declare(strict_types=1);
+
+namespace FormSpamChecker\Tests\Unit;
+
+use FormSpamChecker\Cli\DoctorCommand;
+use FormSpamChecker\Tests\Support\TempDirTestCase;
+use JsonException;
+
+/**
+ * bin/spam-doctor: config lookup, warnings, language filter, paths, JSON and
+ * exit codes.
+ */
+final class DoctorCommandTest extends TempDirTestCase
+{
+    /**
+     * @param  list<string>                        $args
+     * @return array{0: int, 1: string, 2: string}
+     */
+    private function doctor(array $args): array
+    {
+        $out = '';
+        $err = '';
+        $command = new DoctorCommand(
+            static function (string $text) use (&$out): void {
+                $out .= $text;
+            },
+            static function (string $text) use (&$err): void {
+                $err .= $text;
+            },
+        );
+
+        $code = $command->run(['spam-doctor', ...$args]);
+
+        return [$code, $out, $err];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function decode(string $json): array
+    {
+        try {
+            $data = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            self::fail('Output is not JSON: ' . $exception->getMessage() . "\n" . $json);
+        }
+
+        self::assertIsArray($data);
+
+        /** @var array<string, mixed> $data */
+        return $data;
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     */
+    private function writeConfig(string $dir, string $file, array $config): string
+    {
+        $path = $dir . '/' . $file;
+        file_put_contents($path, "<?php return " . var_export($config, true) . ";\n");
+
+        return $path;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function siteConfig(string $dir): array
+    {
+        return [
+            'site' => 'example.ru',
+            'aliases' => ['www.example.ru'],
+            'mode' => 'enforce',
+            'form' => 'feedback',
+            'response' => 'auto',
+            'match' => ['#^/feedback\.php(?:\?|$)#'],
+            'skip' => ['#^/admin#'],
+            'config' => [
+                'storage' => ['driver' => 'file', 'path' => $dir . '/var/sites/example.ru'],
+                'log' => ['enabled' => true, 'path' => $dir . '/var/log/example.ru.jsonl'],
+                'cache' => ['driver' => 'file', 'path' => $dir . '/var/sites/example.ru/cache'],
+                'rejected' => ['enabled' => true, 'path' => $dir . '/var/rejected/example.ru'],
+                'language' => [
+                    'enabled' => true,
+                    'fields' => [
+                        'name' => ['require_cyrillic' => true, 'min_letters' => 2, 'missing_score' => 60],
+                        'message' => [
+                            'require_cyrillic' => true,
+                            'min_letters' => 10,
+                            'missing_score' => 40,
+                            'min_cyrillic_ratio' => 0.15,
+                        ],
+                    ],
+                    'exclude' => ['email', 'phone', 'topic', 'page_url'],
+                    'mixed_script' => ['enabled' => true, 'fields' => ['name', 'message']],
+                ],
+            ],
+        ];
+    }
+
+    public function testAliasLookupAndJsonReport(): void
+    {
+        $dir = $this->tempDir();
+        $this->writeConfig($dir, 'example.php', $this->siteConfig($dir));
+
+        [$code, $out, $err] = $this->doctor(['--site=www.example.ru', '--dir=' . $dir, '--json']);
+
+        self::assertSame(0, $code, $err . $out);
+        $data = $this->decode($out);
+
+        self::assertTrue($data['ok']);
+        self::assertSame('alias', $data['config_source']);
+        self::assertSame('example.ru', $data['site']);
+        self::assertSame('enforce', $data['mode']);
+        self::assertSame('feedback', $data['form']);
+        self::assertSame('auto', $data['response']);
+        self::assertSame(['#^/feedback\.php(?:\?|$)#'], $data['match']);
+        self::assertSame(['#^/admin#'], $data['skip']);
+        self::assertSame(['www.example.ru'], $data['aliases']);
+        self::assertStringEndsWith('/example.php', str_replace('\\', '/', (string) $data['config_file']));
+
+        $checks = [];
+        foreach ($data['checks'] as $check) {
+            self::assertIsArray($check);
+            $checks[$check['name']] = $check;
+        }
+        self::assertTrue($checks['honeypot']['enabled']);
+        self::assertFalse($checks['time_trap']['enabled']);
+        self::assertTrue($checks['language']['enabled']);
+        self::assertSame(['name', 'message'], $checks['language']['fields']['fields']);
+        self::assertSame(
+            ['enabled' => true, 'fields' => ['name', 'message'], 'exclude' => []],
+            $checks['language']['fields']['mixed_script'],
+        );
+
+        self::assertSame('map', $data['language']['fields_source']);
+        self::assertCount(2, $data['language']['fields']);
+        self::assertSame('name', $data['language']['fields'][0]['field']);
+        self::assertSame(60, $data['language']['fields'][0]['missing_score']);
+        self::assertSame(0.15, $data['language']['fields'][1]['min_cyrillic_ratio']);
+        self::assertContains('pageurl', $data['language']['excluded']);
+
+        $paths = [];
+        foreach ($data['paths'] as $path) {
+            self::assertIsArray($path);
+            $paths[$path['kind']] = $path;
+        }
+        self::assertTrue($paths['storage']['ok']);
+        self::assertTrue($paths['log']['ok']);
+        self::assertTrue($paths['cache']['ok']);
+        self::assertTrue($paths['rejected']['ok']);
+        self::assertFalse($paths['fail2ban']['enabled']);
+        self::assertSame(str_replace('\\', '/', $dir . '/var/sites/example.ru'), str_replace('\\', '/', $paths['storage']['path']));
+        self::assertSame(str_replace('\\', '/', $dir . '/var/rejected/example.ru'), str_replace('\\', '/', $paths['rejected']['path']));
+        self::assertSame('', implode('', $data['warnings']));
+    }
+
+    public function testHumanOutput(): void
+    {
+        $dir = $this->tempDir();
+        $this->writeConfig($dir, 'example.php', $this->siteConfig($dir));
+
+        [$code, $out, $err] = $this->doctor(['--site=example.ru', '--dir=' . $dir]);
+
+        self::assertSame(0, $code, $err);
+        self::assertStringContainsString('mode:     enforce   form: feedback   response: auto', $out);
+        self::assertStringContainsString('site:     example.ru', $out);
+        self::assertStringContainsString('language: enabled (fields from map)', $out);
+        self::assertStringContainsString('field name', $out);
+        self::assertStringContainsString('mixed_script enabled=yes fields=name,message', $out);
+        self::assertStringContainsString('storage   OK', $out);
+        self::assertStringContainsString('fail2ban  ---', $out);
+        self::assertStringContainsString('result: OK', $out);
+    }
+
+    public function testExplicitConfigFileAndPipelineConfig(): void
+    {
+        $dir = $this->tempDir();
+        $siteFile = $this->writeConfig($dir, 'arbitrary.php', $this->siteConfig($dir));
+
+        [$code, $out] = $this->doctor(['--config=' . $siteFile, '--json']);
+        self::assertSame(0, $code);
+        $data = $this->decode($out);
+        self::assertSame('explicit', $data['config_source']);
+        self::assertSame('example.ru', $data['site']);
+
+        $plain = $this->writeConfig($dir, 'pipeline.php', ['links' => ['max' => 1]]);
+        [$code2, $out2] = $this->doctor(['--config=' . $plain, '--json']);
+        self::assertSame(0, $code2);
+        $data2 = $this->decode($out2);
+        self::assertNull($data2['mode']);
+        self::assertFalse($data2['language']['enabled']);
+        self::assertNotEmpty($data2['checks']);
+    }
+
+    public function testUnknownKeysAndInvalidValuesAreWarnings(): void
+    {
+        $dir = $this->tempDir();
+        $config = $this->siteConfig($dir);
+        $config['bogus_top'] = 1;
+        $config['response'] = 'xml';
+        $config['config']['links']['typo'] = true;
+        $config['config']['thresholds'] = ['suspicious' => 80, 'spam' => 'sixty'];
+        $config['config']['rate_limit'] = ['max' => 0];
+        $config['config']['waf'] = ['enabled' => true, 'mode' => 'nope'];
+        $config['config']['language'] = ['enabled' => true, 'fields' => 'name', 'max_score' => 500];
+        $this->writeConfig($dir, 'broken.php', $config);
+
+        [$code, $out, $err] = $this->doctor(['--site=example.ru', '--dir=' . $dir, '--json']);
+
+        self::assertSame(1, $code, $err . $out);
+        $data = $this->decode($out);
+        self::assertFalse($data['ok']);
+        self::assertSame('auto', $data['response']);
+
+        /** @var list<string> $warningList */
+        $warningList = $data['warnings'];
+        $warnings = implode("\n", $warningList);
+        self::assertStringContainsString('unknown config key: bogus_top', $warnings);
+        self::assertStringContainsString('unknown config key: links.typo', $warnings);
+        self::assertStringContainsString('invalid response "xml"', $warnings);
+        self::assertStringContainsString('thresholds.suspicious is above thresholds.spam', $warnings);
+        self::assertStringContainsString('thresholds.spam must be an integer', $warnings);
+        self::assertStringContainsString('rate_limit.max must be between 1 and 1000000', $warnings);
+        self::assertStringContainsString('invalid WAF mode "nope"', $warnings);
+        self::assertStringContainsString('language: language.fields must be a list of field names or a map', $warnings);
+        self::assertStringContainsString('language: language.max_score must be an integer between 1 and 100', $warnings);
+    }
+
+    public function testRedirectResponseIsValidatedAndReported(): void
+    {
+        $dir = $this->tempDir();
+        $config = $this->siteConfig($dir);
+        $config['response'] = 'redirect';
+        $config['redirect'] = ['location' => '/?invalid=1#feedback', 'status' => 303, 'flag' => 'spam'];
+        $this->writeConfig($dir, 'redirect.php', $config);
+
+        [$code, $out] = $this->doctor(['--site=example.ru', '--dir=' . $dir, '--json']);
+        self::assertSame(0, $code);
+        $data = $this->decode($out);
+        self::assertSame('redirect', $data['response']);
+        self::assertSame(['location' => '/?invalid=1#feedback', 'status' => 303, 'flag' => 'spam'], $data['redirect']);
+
+        unset($config['redirect']);
+        $config['site'] = 'broken.example';
+        $this->writeConfig($dir, 'broken.example.php', $config);
+
+        [$code2, $out2] = $this->doctor(['--site=broken.example', '--dir=' . $dir, '--json']);
+        self::assertSame(1, $code2);
+        $data2 = $this->decode($out2);
+        self::assertNull($data2['redirect']);
+        /** @var list<string> $warningList2 */
+        $warningList2 = $data2['warnings'];
+        self::assertStringContainsString(
+            'response is "redirect" but the redirect section is missing',
+            implode("\n", $warningList2),
+        );
+    }
+
+    public function testDefaultFallbackProducesWarning(): void
+    {
+        $dir = $this->tempDir();
+        file_put_contents($dir . '/default.php', "<?php return ['site' => 'default', 'mode' => 'off'];\n");
+        $this->writeConfig($dir, 'example.php', $this->siteConfig($dir));
+
+        [$code, $out] = $this->doctor(['--site=unknown.example', '--dir=' . $dir, '--json']);
+
+        self::assertSame(1, $code);
+        $data = $this->decode($out);
+        self::assertSame('default', $data['config_source']);
+        self::assertSame('off', $data['mode']);
+        /** @var list<string> $warningList */
+        $warningList = $data['warnings'];
+        self::assertStringContainsString('no config file matches host "unknown.example"', implode("\n", $warningList));
+    }
+
+    public function testAccessibilityProblemsAreWarnings(): void
+    {
+        $dir = $this->tempDir();
+        $blocker = $dir . '/blocker';
+        file_put_contents($blocker, 'not a directory');
+
+        $config = $this->siteConfig($dir);
+        $config['config']['storage'] = ['driver' => 'file', 'path' => $blocker . '/sites'];
+        $config['config']['log'] = ['enabled' => true, 'path' => $dir];
+        $this->writeConfig($dir, 'paths.php', $config);
+
+        // paths.php has site example.ru: the direct example.ru.php does not exist,
+        // so the config is found through the canonical site name.
+        [$code, $out] = $this->doctor(['--site=example.ru', '--dir=' . $dir, '--json']);
+        self::assertSame(1, $code, $out);
+        $data = $this->decode($out);
+
+        $paths = [];
+        foreach ($data['paths'] as $path) {
+            self::assertIsArray($path);
+            $paths[$path['kind']] = $path;
+        }
+        self::assertFalse($paths['storage']['ok']);
+        self::assertStringContainsString('not a directory', $paths['storage']['message']);
+        self::assertFalse($paths['log']['ok']);
+        self::assertStringContainsString('is a directory, expected a file', $paths['log']['message']);
+
+        /** @var list<string> $warningList */
+        $warningList = $data['warnings'];
+        $warnings = implode("\n", $warningList);
+        self::assertStringContainsString('storage path is not accessible', $warnings);
+        self::assertStringContainsString('log path is not accessible', $warnings);
+    }
+
+    public function testUserOption(): void
+    {
+        $dir = $this->tempDir();
+        $file = $this->writeConfig($dir, 'example.ru.php', $this->siteConfig($dir));
+
+        if (\function_exists('posix_getpwnam')) {
+            [$code, $out, $err] = $this->doctor(['--config=' . $file, '--json', '--user=no-such-user-' . bin2hex(random_bytes(4))]);
+            self::assertSame(2, $code);
+            self::assertStringContainsString('unknown user', $err);
+
+            $current = posix_getpwuid(posix_geteuid());
+            if (\is_array($current) && \is_string($current['name'] ?? null)) {
+                [$code2, $out2] = $this->doctor(['--config=' . $file, '--json', '--user=' . $current['name']]);
+                self::assertContains($code2, [0, 1], $out2);
+                $data2 = $this->decode($out2);
+                self::assertSame($current['name'], $data2['checked_as']);
+            }
+        } else {
+            [$code, $out] = $this->doctor(['--config=' . $file, '--json', '--user=someone']);
+            self::assertSame(1, $code);
+            $data = $this->decode($out);
+            /** @var list<string> $warningList */
+            $warningList = $data['warnings'];
+            self::assertStringContainsString('--user is ignored', implode("\n", $warningList));
+            self::assertNull($data['checked_as']);
+        }
+    }
+
+    public function testFatalErrors(): void
+    {
+        $dir = $this->tempDir();
+
+        [$code, $out, $err] = $this->doctor(['--config=' . $dir . '/missing.php', '--json']);
+        self::assertSame(2, $code);
+        $data = $this->decode($out);
+        self::assertFalse($data['ok']);
+        self::assertSame(2, $data['exit_code']);
+        /** @var list<string> $errors */
+        $errors = $data['errors'];
+        self::assertStringContainsString('config file not found', implode("\n", $errors));
+
+        file_put_contents($dir . '/scalar.php', "<?php return 'nope';\n");
+        [$code2, , $err2] = $this->doctor(['--config=' . $dir . '/scalar.php']);
+        self::assertSame(2, $code2);
+        self::assertStringContainsString('must return an array', $err2);
+
+        file_put_contents($dir . '/broken.php', "<?php return [;\n");
+        [$code3, , $err3] = $this->doctor(['--config=' . $dir . '/broken.php']);
+        self::assertSame(2, $code3);
+        self::assertNotSame('', trim($err3));
+
+        [$code4] = $this->doctor(['--site=example.ru', '--dir=' . $dir]);
+        self::assertSame(2, $code4, 'no config and no default.php');
+
+        [$code5, , $err5] = $this->doctor(['--nope=1']);
+        self::assertSame(2, $code5);
+        self::assertStringContainsString('Usage: php bin/spam-doctor', $err5);
+
+        [$code6] = $this->doctor(['positional']);
+        self::assertSame(2, $code6);
+
+        [$code7, , $err7] = $this->doctor(['--help']);
+        self::assertSame(0, $code7);
+        self::assertStringContainsString('Usage: php bin/spam-doctor', $err7);
+    }
+}

@@ -117,6 +117,16 @@ final readonly class FieldFilter
     }
 
     /**
+     * Configured selector in machine-readable form (used by bin/spam-doctor).
+     *
+     * @return array{include: list<string>, exclude: list<string>}
+     */
+    public function toArray(): array
+    {
+        return ['include' => $this->include, 'exclude' => $this->exclude];
+    }
+
+    /**
      * @param  mixed        $value a list of field names, or one name
      * @return list<string>
      */

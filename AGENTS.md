@@ -108,7 +108,7 @@ A check that examined zero objects is a failure, not a pass.
 ```text
 src/            library (Check/, Waf/, Pipeline/, Data/, Support/, adapters)
 tests/          PHPUnit suite (unit + integration, no network)
-bin/            CLI bridges: spam-check, waf-check, spam-train, rejected-forms
+bin/            CLI bridges: spam-check, waf-check, spam-train, spam-doctor, rejected-forms
 config/         example and per-site configuration
 integrations/   drop-in guard.php, waf.php, auto-prepend.php
 public/         HTTP JSON endpoint (check.php)

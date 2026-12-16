@@ -64,9 +64,10 @@ final class LanguagePolicy
 
     /**
      * Resolve and validate the policy. Warnings are logged through error_log()
-     * once per unique message and process.
+     * once per unique message and process; pass `$logWarnings = false` to only
+     * collect them (bin/spam-doctor reports them itself).
      */
-    public static function fromConfig(Config $config): self
+    public static function fromConfig(Config $config, bool $logWarnings = true): self
     {
         $warnings = [];
 
@@ -222,7 +223,9 @@ final class LanguagePolicy
             }
 
             self::$reported[$key] = true;
-            error_log('[language] configuration: ' . $warning);
+            if ($logWarnings) {
+                error_log('[language] configuration: ' . $warning);
+            }
         }
 
         return new self(

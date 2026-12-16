@@ -402,6 +402,25 @@ Run the shipped `examples/` against a local or staging copy only: they use demo
 secrets and the system temp directory, and must never be pointed at a production
 site's config or state.
 
+### Diagnose the configuration: `bin/spam-doctor`
+
+Before the first real request, ask the guard what it will do:
+
+```bash
+php bin/spam-doctor --site=www.example.ru --dir=/var/www/lib/PHP-Form-Spam-Checker/config/sites
+php bin/spam-doctor --config=config/sites/example.ru.php --json
+php bin/spam-doctor --config=config/sites/example.ru.php --user=support
+```
+
+It reports the syntax and types of the configuration, warnings for unknown keys
+(the runtime ignores them), the file selected for the site (aliases included),
+`mode`, `form`, `response`, `match` / `skip`, the enabled checks with their
+fields, the effective `language` filter, and access to storage, log, cache, the
+fail2ban log and the rejected registry — by the current process or, on POSIX
+with `--user`, as the PHP-FPM user of the site. Exit codes: `0` OK, `1` warning
+or configuration problem, `2` fatal (unreadable config, invalid return value,
+unknown user, bad usage). `--json` prints the same report for machines.
+
 ## Fail2Ban and auto-ban
 
 `integrations/guard.php` runs the WAF (when enabled) and then the form pipeline.

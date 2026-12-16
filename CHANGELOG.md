@@ -15,6 +15,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `sql_injection`) still scan every non-excluded field. A field can now be
   dropped from one check (for example `links.exclude => ['page_url']`) without
   a global `fields.exclude` entry.
+- **`bin/spam-doctor`** — configuration and integration diagnostics without
+  traffic: syntax and types, warnings for unknown keys, the config file
+  selected for a site (aliases included), `mode` / `form` / `response` /
+  `match` / `skip`, the enabled checks with their fields, the effective
+  `language` filter, and access to storage, log, cache, fail2ban log and the
+  rejected registry (also as another unix user with `--user`). `--json` for
+  machines; exit codes 0 OK, 1 warning or configuration problem, 2 fatal.
 - **Host aliases** — a site config can list the other host names it serves:
   `'site' => 'example.ru', 'aliases' => ['www.example.ru']` (or
   `'hosts' => [...]`). `FormGuard` and `WafGuard` find the same config for
