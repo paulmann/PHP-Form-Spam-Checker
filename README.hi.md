@@ -1,4 +1,4 @@
-# PHP Form Spam Checker 2.3.0
+# PHP Form Spam Checker 2.4.0
 
 > **पढ़ें:** [English](README.md) · [Русский](README.ru.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [中文](README.zh.md) · हिन्दी
 
@@ -18,7 +18,7 @@
 
 [**Wiki**](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) · [**दस्तावेज़**](https://github.com/paulmann/PHP-Form-Spam-Checker/tree/main/docs) · [**रिलीज़**](https://github.com/paulmann/PHP-Form-Spam-Checker/releases) · [**चेंजलॉग**](CHANGELOG.md) · [**Issues**](https://github.com/paulmann/PHP-Form-Spam-Checker/issues) · [**सुरक्षा**](SECURITY.md) · [**एजेंट के लिए**](AGENTS.md) · [**Русская версия**](README.ru.md)
 
-> **दस्तावेज़ीकरण की स्थिति।** इस README के आँकड़े 2026-12-11 (संस्करण 2.3.0) को
+> **दस्तावेज़ीकरण की स्थिति।** इस README के आँकड़े 2026-12-16 (संस्करण 2.4.0) को
 > रिपॉज़िटरी ट्री से मापे गए थे; हर आँकड़े के पास वह कमांड लिखी है जिसने उसे
 > निकाला। विस्तृत मार्गदर्शिकाएँ
 > [Wiki](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) और `docs/` में हैं;
@@ -28,6 +28,7 @@
 
 ## विषय-सूची
 
+- [2.4.0 में क्या बदला](#240-में-क्या-बदला)
 - [2.3.0 में क्या बदला](#230-में-क्या-बदला)
 - [2.2.0 में क्या बदला](#220-में-क्या-बदला)
 - [2.1.2 में क्या बदला](#212-में-क्या-बदला)
@@ -56,6 +57,46 @@
 - [लाइसेंस](#लाइसेंस)
 
 ---
+
+## 2.4.0 में क्या बदला
+
+2.4 इंटीग्रेशन को समायोज्य बनाता है: प्रति-फ़ील्ड भाषा नियम, होस्ट उपनाम और
+डायग्नोस्टिक्स — बिना 2.3.0 कॉन्फ़िगरेशन तोड़े।
+
+- **प्रति-फ़ील्ड भाषा नियम।** `language.fields` अब `फ़ील्ड => नियम` map लेता है:
+  हर फ़ील्ड — मुक्त टेक्स्ट `message` सहित — के अपने `require_cyrillic`,
+  `min_letters`, `missing_score` और वैकल्पिक `min_cyrillic_ratio` होते हैं।
+  `language.exclude` फ़ील्ड को दोनों भाषा संकेतों से हटाता है,
+  `language.mixed_script.fields` / `exclude` मिश्रित-लिपि जाँच को सीमित करते हैं,
+  और `evidence` फ़ील्ड, अक्षरों की संख्या, सिरिलिक अक्षरों की संख्या और अनुपात
+  बताता है। पुरानी सूची-शैली काम करती रहती है; अमान्य मान लॉग होते हैं और नियम
+  हटाया या सुधारा जाता है (fail-open)।
+- **होस्ट उपनाम।** साइट कॉन्फ़िग अन्य होस्ट सूचीबद्ध कर सकता है:
+  `'site' => 'example.ru', 'aliases' => ['www.example.ru']` (या `'hosts'`)।
+  `FormGuard` और `WafGuard` हर सूचीबद्ध होस्ट के लिए वही कॉन्फ़िग ढूँढ़ते हैं,
+  स्पष्ट `<host>.php` फ़ाइल प्राथमिक रहती है, और कैनोनिकल `site` ही storage,
+  लॉग और rejected रजिस्ट्री तय करता है।
+- **`bin/spam-doctor`.** बिना ट्रैफ़िक के कॉन्फ़िग और इंटीग्रेशन डायग्नोस्टिक्स:
+  अज्ञात कुंजियाँ, अमान्य मान, चुनी गई कॉन्फ़िग फ़ाइल, `mode`/`form`/`response`/
+  `match`/`skip`, सक्रिय जाँचें और उनके फ़ील्ड, अंतिम `language` फ़िल्टर, और
+  storage, log, cache, fail2ban तथा rejected की पहुँच (`--user` PHP-FPM उपयोगकर्ता
+  के रूप में जाँचता है; `--json` मशीनों के लिए; निकास कोड 0/1/2)।
+- **रजिस्ट्री फ़ाइल स्वामित्व।** `bin/rejected-forms` पुनर्लिखित रिकॉर्ड का
+  uid/gid/mode बनाए रखता है और नई फ़ाइलों को रजिस्ट्री निर्देशिका का स्वामी देता
+  है, इसलिए root से चलाया CLI अब root-स्वामित्व वाली `0600` फ़ाइलें नहीं छोड़ता
+  जिन्हें साइट उपयोगकर्ता पढ़ न सके; `--owner=USER[:GROUP]` इसे बदल देता है।
+- **टेक्स्ट जाँचों के लिए फ़ील्ड चयन।** `keywords`, `links`, `length`,
+  `repetition` अब `fields` (सूची या `{include, exclude}`) और `exclude` लेते हैं;
+  `page_url` को केवल लिंक जाँच से हटाया जा सकता है।
+- **AJAX और redirect उत्तर।** `response = auto` `X-Requested-With:
+  XMLHttpRequest` को AJAX मानकर JSON देता है; `response = redirect` ब्लॉक किए
+  गए गैर-JS फ़ॉर्म को स्थानीय `location` पर `303` से उत्तर देता है (वैकल्पिक
+  `status` और `flag`)।
+- **स्थिर HTML फ़ॉर्म नुस्ख़ा** (`examples/static-form/` + docs): कौन-सी जाँचें
+  PHP-रेंडर फ़ील्ड के बिना काम करती हैं, कौन-सी बंद रखनी हैं, और प्रतिक्रिया
+  कैसे चुनें।
+
+देखें [CHANGELOG.md](CHANGELOG.md) और [docs/INTEGRATION.md](docs/INTEGRATION.md)।
 
 ## 2.3.0 में क्या बदला
 
@@ -205,7 +246,7 @@ spam निर्णय पर रन रोक देता है, जिस�
 | सामग्री | `keywords` | चालू | प्रति hit 12, अधिकतम 90 |
 | संपर्क | `email` | चालू | अमान्य 40; disposable 70 |
 | सामग्री | `repetition` | चालू | दोहराव → 25, अधिकतम 60 |
-| सामग्री | `language` | बंद (प्रति साइट opt-in) | मिश्रित लिपियाँ → 20, अधिकतम 40; `require_cyrillic` → नाम में सिरिलिक न हो तो `missing_score` जुड़ता है (40; 60 = spam) |
+| सामग्री | `language` | बंद (प्रति साइट opt-in) | मिश्रित लिपियाँ → 20, अधिकतम 40; `require_cyrillic` प्रति फ़ील्ड (2.4: फ़ील्ड => नियम, वैकल्पिक `min_cyrillic_ratio`); सिरिलिक न हो तो उस फ़ील्ड का `missing_score` जुड़ता है (40; 60 = spam) |
 | नेटवर्क | `abuseipdb` | बंद | confidence ≥ 90 → **spam** (स्कोर = confidence) |
 | नेटवर्क | `dnsbl` | बंद | सूचीबद्ध → **spam** 100 |
 | डोमेन | `spf` | बंद | कोई उपयोगी policy नहीं → 10 |
@@ -217,16 +258,16 @@ spam निर्णय पर रन रोक देता है, जिस�
 
 ## आँकड़ों में
 
-2026-12-11 को कमिट `30d4e14` पर रिपॉज़िटरी ट्री से मापा गया; हर आँकड़े के साथ वह
+2026-12-16 को कमिट `4ba79a8` पर रिपॉज़िटरी ट्री से मापा गया; हर आँकड़े के साथ वह
 कमांड लिखी है जिसने उसे निकाला।
 
 | सतह | संख्या | किससे मापा गया |
 |---|---|---|
-| PHP स्रोत फ़ाइलें / पंक्तियाँ | 96 / 13,128 | `find src -name '*.php'` और `src/` पर `wc -l` |
+| PHP स्रोत फ़ाइलें / पंक्तियाँ | 102 / 15,196 | `find src -name '*.php'` और `src/` पर `wc -l` |
 | पाइपलाइन जाँचें | 20 | `src/Check/` की फ़ाइलें घटाकर `SpamCheckInterface.php` |
 | WAF नियम | 9 | `src/Waf/Rules/` की फ़ाइलें |
-| टेस्ट मेथड | 628 | `tests/` के अंतर्गत `public function test` घोषणाएँ |
-| टेस्ट सूट | 632 टेस्ट / 2,458 assertions | 2026-12-11 को `php vendor/bin/phpunit` (PHPUnit 13.4.5) |
+| टेस्ट मेथड | 680 | `tests/` के अंतर्गत `public function test` घोषणाएँ |
+| टेस्ट सूट | 684 टेस्ट / 2,793 assertions | 2026-12-16 को `php vendor/bin/phpunit` (PHPUnit 13.4.5) |
 | अंग्रेज़ी दस्तावेज़ पृष्ठ | 7 | `docs/*.md` घटाकर `*.ru.md` |
 | रनटाइम Composer निर्भरताएँ | 0 | `composer.json` में `require` (केवल PHP एक्सटेंशन) |
 | समर्थित PHP | 8.5+ | `composer.json` में `require.php`; CI मैट्रिक्स `8.5.12` और `8.5` |
@@ -353,8 +394,10 @@ php_admin_value[auto_prepend_file] = /var/www/lib/PHP-Form-Spam-Checker/integrat
 उपयोग करता है (`config` के अंदर `waf` अनुभाग, वैकल्पिक शीर्ष-स्तरीय `waf_mode`,
 `waf_skip`, `waf_match`, `waf_response`)। डिफ़ॉल्ट skip सूची `/admin`, `/login`,
 `/auth`, `/wp-admin`, `/bitrix/admin`, `/cpanel` की रक्षा करती है; स्पष्ट रूप से दिया
-गया `waf_skip` उसे बदल देता है। उत्तर कोड और body: `Accept: application/json` या
-`/api` URI के लिए `403` + JSON, अन्यथा HTML, `silent` = HTTP 200 खाली body के साथ।
+गया `waf_skip` उसे बदल देता है। उत्तर कोड और body: `Accept: application/json`,
+`X-Requested-With: XMLHttpRequest` या `/api` URI के लिए `403` + JSON, अन्यथा
+HTML, `silent` = HTTP 200 खाली body के साथ; `response = redirect` (2.4) गैर-JS
+फ़ॉर्म को स्थानीय `location` पर `303` से उत्तर देता है।
 
 गैर-PHP back end के लिए: `bin/waf-check` (`0` allow, `2` block, `3` error)।
 पूरी मार्गदर्शिका: [docs/WAF.md](docs/WAF.md)।

@@ -39,7 +39,7 @@ the HTTP endpoint and both guards therefore read the same file (`docs/CONFIG.md`
 | `rate_limit.max` / `window` | `8` / `900` s | requests per IP per window | same |
 | `length.max` / `hard_max` | `5000` / `20000` | suspicious above `max`, hard spam above `hard_max` | same |
 | `links.max` | `2` | links allowed in the whole message | same |
-| `language.require_cyrillic` | `false` (opt-in per site) | a configured name-like field must contain a Cyrillic letter; a Latin-only value adds `missing_score` (40 by default, 60 where it should block) | same |
+| `language.require_cyrillic` / `language.fields` | `false` / name-like list | per-field Cyrillic rules: a map `field => rules` (2.4) gives each field its own `require_cyrillic`, `min_letters`, `missing_score` and optional `min_cyrillic_ratio`; a Latin-only value adds `missing_score` (40 by default, 60 where it should block) | same |
 | `abuseipdb.threshold` | `90` | confidence score that becomes hard spam | same |
 | `bayes.min_documents` | `20` | below this the model abstains | same |
 | `waf.enabled` / `mode` | `false` / `monitor` | HTTP firewall switch and starting mode | same |
@@ -146,6 +146,54 @@ These field names are never treated as user content: `website`, `_fs_hp`, `_fs_t
 `promo`, `tariff`, `device`, `devices`, `users`, `term`, `model`, `serial`, `verification`,
 `verificationUntil`. Add project-specific names with `fields.exclude`; dynamic honeypot names and
 JS challenge fields are excluded automatically (`docs/CONFIG.md`, Field exclusions).
+
+## Field selection for text checks (2.4)
+
+`keywords`, `links`, `length` and `repetition` accept `fields` (a list, a single name, or
+`{include, exclude}`) and `exclude`; names are compared ignoring case and separators. The global
+`fields.exclude` always wins, `keywords.scan_fields` is still honoured as the legacy include list,
+and the security checks (`xss`, `sql_injection`) scan every non-excluded field. Example: drop the
+hidden `page_url` from the link check only with `'links' => ['exclude' => ['page_url']]`
+(`docs/CONFIG.md`, Field selection for text checks).
+
+## Language rules per field (2.4)
+
+With `language.enabled = true`, `language.fields` is either the legacy list (global
+`require_cyrillic`, `min_letters`, `missing_score`) or a map `field => rules` where each field —
+free text `message` included — carries its own `require_cyrillic`, `min_letters`, `missing_score`
+and optional `min_cyrillic_ratio` (Cyrillic letters / all letters in the field):
+
+```php
+'language' => [
+    'enabled' => true,
+    'fields' => [
+        'name' => ['require_cyrillic' => true, 'min_letters' => 2, 'missing_score' => 60],
+        'message' => ['require_cyrillic' => true, 'min_letters' => 10, 'missing_score' => 40],
+    ],
+    'exclude' => ['email', 'phone', 'topic', 'page_url'],
+    'mixed_script' => ['enabled' => true, 'fields' => ['name', 'message']],
+],
+```
+
+`language.exclude` (and the global `fields.exclude`) remove a field from both language signals;
+`language.mixed_script.fields` / `exclude` limit the mixed-script scan. `max_score` caps only the
+mixed-script contribution; per-field `missing_score` values add up. Invalid values are logged and
+the rule is dropped or corrected (fail-open). Evidence names the field, its letters, its Cyrillic
+letters and the ratio (`docs/CONFIG.md`, Language rules; `docs/CHECKS.md`, language).
+
+## Site aliases and response modes (2.4)
+
+A site config may list the other hosts it serves — `'site' => 'example.ru', 'aliases' =>
+['www.example.ru']` (or `'hosts' => [...]`). `FormGuard`, `WafGuard` and `bin/spam-doctor` resolve
+the same file for every listed host; an explicit `<host>.php` keeps priority and the canonical
+`site` still drives storage, logs and the rejected registry (`docs/CONFIG.md`, Shared-guard site
+configuration).
+
+`response = auto` answers JSON for `Accept: application/json`, `X-Requested-With:
+XMLHttpRequest` or an `/api`-like URI. `response = redirect` answers a blocked non-JS form with
+`303` (or the configured `status` 300–399) and `Location`, with an optional result `flag` appended
+as `<flag>=1`; a non-local location falls back to the HTML page (`docs/CONFIG.md`, Shared-guard
+site configuration).
 
 ## 2.1 keys: auto-ban and Fail2Ban
 

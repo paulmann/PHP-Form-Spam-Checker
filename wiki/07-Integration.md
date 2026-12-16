@@ -73,9 +73,11 @@ uses `guard.php` does not need `integrations/waf.php` as well (`docs/INTEGRATION
 <?php
 return [
     'site' => 'example.ru',
+    'aliases' => ['www.example.ru'],     // other hosts served by this config (2.4), or 'hosts' => [...]
     'mode' => 'shadow',                 // off | shadow | enforce
     'form' => 'contact',
-    'response' => 'auto',               // auto | json | html | silent
+    'response' => 'auto',               // auto | json | html | silent | redirect
+    // 'redirect' => ['location' => '/?invalid=1#feedback', 'status' => 303, 'flag' => 'spam'],
     'match' => ['#^/feedback\.php#'],   // checked URIs (empty = any POST)
     'skip'  => ['#^/admin#', '#^/login#', '#^/api/internal#'],
     'config' => [
@@ -100,7 +102,28 @@ site configuration sets them (`docs/CONFIG.md`, Shared-guard site configuration)
 3. Tune `config` for the site, then switch `mode = enforce`.
 
 In `enforce` mode a spam request receives HTTP 400 and the application never runs;
-`response = silent` returns HTTP 200 with an empty body instead (`docs/INTEGRATION.md`, section 2).
+`response = silent` returns HTTP 200 with an empty body instead. `response = auto` answers JSON
+for `Accept: application/json`, `X-Requested-With: XMLHttpRequest` or an `/api`-like URI; with
+`response = redirect` a blocked non-JS form gets `303` (or the configured `status`) and `Location`
+to a local path, with an optional result `flag` appended as `<flag>=1` (`docs/INTEGRATION.md`,
+section 2; `docs/CONFIG.md`, Shared-guard site configuration).
+
+### Diagnose the configuration
+
+Before the first real request, ask the guard what it will do (`docs/INTEGRATION.md`, Diagnose the
+configuration):
+
+```bash
+php bin/spam-doctor --site=www.example.ru --dir=/var/www/lib/PHP-Form-Spam-Checker/config/sites
+php bin/spam-doctor --config=config/sites/example.ru.php --json
+php bin/spam-doctor --config=config/sites/example.ru.php --user=support
+```
+
+It reports syntax and types, warnings for unknown keys, the file chosen for the host (aliases
+included), `mode` / `form` / `response` / `match` / `skip`, the enabled checks with their fields,
+the final `language` filter, and access to storage, log, cache, fail2ban and rejected paths — by
+the current process or, on POSIX with `--user`, as the PHP-FPM user. Exit codes: `0` OK, `1`
+warning or configuration problem, `2` fatal (`--json` prints the same report for machines).
 
 ### When a framework owns the response
 
@@ -211,6 +234,37 @@ Keep the endpoint on an internal interface or localhost: it is safe there becaus
 stateless, not because it authenticates the caller beyond the shared key (`docs/INTEGRATION.md`,
 section 5).
 
+## Static HTML form with the shared guard (2.4)
+
+A form in a static `index.html` cannot call `FormProtector::fields()`: there is no signed token, no
+rotating field name and no JS challenge answer. The shared guard still protects it — keep the
+checks that need rendered fields off and choose the response deliberately (`docs/INTEGRATION.md`,
+section 2):
+
+| Works on a static page | Needs PHP-rendered fields — keep off |
+|---|---|
+| WAF (`integrations/guard.php` runs it first) | `time_trap` (`time_trap.enabled = false`) |
+| fixed hidden honeypot (`honeypot.fields => ['website']`) | dynamic honeypot (`behavioral.honeypot.dynamic = false`) |
+| `rate_limit`, `length`, `repetition`, `keywords`, `links`, `email` | `js_challenge` (`behavioral.js_challenge.enabled = false`) |
+| per-field `language` rules (2.4) | |
+| `autoban`, `fail2ban`, the rejected registry | |
+
+- **Response.** With JavaScript, `fetch`/XHR sends `X-Requested-With: XMLHttpRequest` (or
+  `Accept: application/json`) and `response = auto` answers JSON. Without JavaScript use
+  `'response' => 'redirect'` with `'redirect' => ['location' => '/?invalid=1#feedback', 'status' =>
+  303, 'flag' => 'spam']`.
+- **Fields.** Hidden technical inputs (`page_url`, `consent`, the honeypot) are not user text:
+  list them in `fields.exclude`; a field that is only noise for one check (`page_url` for `links`)
+  can be dropped from that check alone with `links.exclude` (2.4). Security checks still scan every
+  field that is not globally excluded.
+- **Aliases.** A config file that is not named after the host is found through `site` / `aliases`
+  (2.4).
+
+Runnable example:
+[examples/static-form](https://github.com/paulmann/PHP-Form-Spam-Checker/tree/main/examples/static-form)
+— a static `index.html`, a handler and a site config; run
+`php -S 127.0.0.1:8080 -t examples/static-form`.
+
 ## Testing an integration
 
 Test the wiring before trusting it (`docs/INTEGRATION.md`, Testing an integration):
@@ -226,7 +280,9 @@ Test the wiring before trusting it (`docs/INTEGRATION.md`, Testing an integratio
    before enabling `block`.
 
 Run the shipped examples against a local or staging copy only — they use demo secrets and the system
-temp directory (`docs/INTEGRATION.md`, same section).
+temp directory (`docs/INTEGRATION.md`, same section). Before real traffic, `php bin/spam-doctor
+--site=<host> --dir=config/sites` must exit `0` (it reports unknown keys, invalid values, the
+selected config file and path access; `--json` for machines, `--user` on POSIX).
 
 ## Next
 

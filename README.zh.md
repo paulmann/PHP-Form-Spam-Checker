@@ -1,4 +1,4 @@
-# PHP Form Spam Checker 2.3.0
+# PHP Form Spam Checker 2.4.0
 
 > **阅读语言：** [English](README.md) · [Русский](README.ru.md) · [Español](README.es.md) · [Deutsch](README.de.md) · 中文 · [हिन्दी](README.hi.md)
 
@@ -17,8 +17,8 @@
 
 [**Wiki**](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) · [**文档**](https://github.com/paulmann/PHP-Form-Spam-Checker/tree/main/docs) · [**发布**](https://github.com/paulmann/PHP-Form-Spam-Checker/releases) · [**更新日志**](CHANGELOG.md) · [**问题**](https://github.com/paulmann/PHP-Form-Spam-Checker/issues) · [**安全**](SECURITY.md) · [**面向 Agent**](AGENTS.md) · [**俄语版**](README.ru.md)
 
-> **文档状态。** 本 README 中的统计数字取自 2026-12-11 的仓库树
-> （版本 2.3.0）；每个数字旁边都注明了生成它的命令。长篇指南位于
+> **文档状态。** 本 README 中的统计数字取自 2026-12-16 的仓库树
+> （版本 2.4.0）；每个数字旁边都注明了生成它的命令。长篇指南位于
 > [Wiki](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) 和 `docs/`；
 > 面向 Agent 的非交互式契约见 [`AGENTS.md`](AGENTS.md)。
 
@@ -26,6 +26,7 @@
 
 ## 目录
 
+- [2.4.0 有哪些变化](#240-有哪些变化)
 - [2.3.0 有哪些变化](#230-有哪些变化)
 - [2.2.0 有哪些变化](#220-有哪些变化)
 - [2.1.2 有哪些变化](#212-有哪些变化)
@@ -54,6 +55,38 @@
 - [许可证](#许可证)
 
 ---
+
+## 2.4.0 有哪些变化
+
+2.4 让集成可调：按字段配置语言规则、主机别名和诊断工具，同时不破坏 2.3.0 的配置。
+
+- **按字段的语言规则。** `language.fields` 接受 `字段 => 规则` 映射：每个字段
+  （包括自由文本 `message`）都有自己的 `require_cyrillic`、`min_letters`、
+  `missing_score` 和可选的 `min_cyrillic_ratio`。`language.exclude` 让字段退出
+  两种语言信号，`language.mixed_script.fields` / `exclude` 限定混写检测范围，
+  `evidence` 写明字段、字母数、西里尔字母数及占比。旧的列表写法继续有效；
+  非法值写入日志，对应规则被丢弃或修正（fail-open）。
+- **主机别名。** 站点配置可以列出它服务的其他主机：
+  `'site' => 'example.ru', 'aliases' => ['www.example.ru']`（或 `'hosts'`）。
+  `FormGuard` 与 `WafGuard` 为每个列出的主机找到同一份配置，显式
+  `<host>.php` 文件保持优先，规范的 `site` 仍决定 storage、日志和拒绝表单注册表。
+- **`bin/spam-doctor`。** 无需流量的配置与集成诊断：未知键、非法值、选中的
+  配置文件、`mode`/`form`/`response`/`match`/`skip`、启用的检查及其字段、
+  最终 `language` 过滤，以及 storage、log、cache、fail2ban 和 rejected 的访问性
+  （`--user` 以 PHP-FPM 用户身份检查；`--json` 面向机器；退出码 0/1/2）。
+- **注册表文件属主。** `bin/rejected-forms` 保留被改写记录的 uid/gid/mode，
+  新文件继承注册表目录的属主，因此以 root 运行的 CLI 不再留下站点用户无法读取
+  的 root 属主 `0600` 文件；`--owner=USER[:GROUP]` 可覆盖。
+- **文本检查的字段选择。** `keywords`、`links`、`length`、`repetition` 接受
+  `fields`（列表或 `{include, exclude}`）和 `exclude`；`page_url` 可以只从
+  链接检查中排除。
+- **AJAX 与 redirect 响应。** `response = auto` 把 `X-Requested-With:
+  XMLHttpRequest` 视为 AJAX 并返回 JSON；`response = redirect` 对被拦截的非 JS
+  表单返回 `303`，跳转到配置的本地 `location`（可选 `status` 与结果 `flag`）。
+- **静态 HTML 表单方案**（`examples/static-form/` 与文档）：哪些检查无需 PHP
+  渲染字段即可工作、哪些应关闭、如何选择响应。
+
+参见 [CHANGELOG.md](CHANGELOG.md) 和 [docs/INTEGRATION.md](docs/INTEGRATION.md)。
 
 ## 2.3.0 有哪些变化
 
@@ -197,7 +230,7 @@ flowchart TD
 | 内容 | `keywords` | 开启 | 每命中一次 12，上限 90 |
 | 联系方式 | `email` | 开启 | 无效 40；一次性邮箱 70 |
 | 内容 | `repetition` | 开启 | 连续重复字符/词语 → 25，上限 60 |
-| 内容 | `language` | 关闭（按站点可选启用） | 混合文字系统 → 20，上限 40；`require_cyrillic` → 姓名中无西里尔字母则加上 `missing_score`（40；60 即为 spam） |
+| 内容 | `language` | 关闭（按站点可选启用） | 混合文字系统 → 20，上限 40；`require_cyrillic` 按字段配置（2.4：字段 => 规则，可选 `min_cyrillic_ratio`）；无西里尔字母则加上该字段的 `missing_score`（40；60 即为 spam） |
 | 网络 | `abuseipdb` | 关闭 | 置信度 ≥ 90 → **spam**（分数 = 置信度） |
 | 网络 | `dnsbl` | 关闭 | 被列入黑名单 → **spam** 100 |
 | 域名 | `spf` | 关闭 | 没有可用策略 → 10 |
@@ -208,15 +241,15 @@ flowchart TD
 
 ## 数字一览
 
-数字取自 2026-12-11、提交 `30d4e14` 的仓库树；每项数字都注明了生成它的命令。
+数字取自 2026-12-16、提交 `4ba79a8` 的仓库树；每项数字都注明了生成它的命令。
 
 | 维度 | 数量 | 统计来源 |
 |---|---|---|
-| PHP 源文件 / 行数 | 96 / 13,128 | `find src -name '*.php'` 以及 `src/` 上的 `wc -l` |
+| PHP 源文件 / 行数 | 102 / 15,196 | `find src -name '*.php'` 以及 `src/` 上的 `wc -l` |
 | 流水线检查 | 20 | `src/Check/` 下的文件数减去 `SpamCheckInterface.php` |
 | WAF 规则 | 9 | `src/Waf/Rules/` 下的文件数 |
-| 测试方法 | 628 | `tests/` 下 `public function test` 声明数 |
-| 测试套件 | 632 个测试 / 2,458 条断言 | 2026-12-11 运行 `php vendor/bin/phpunit`（PHPUnit 13.4.5） |
+| 测试方法 | 680 | `tests/` 下 `public function test` 声明数 |
+| 测试套件 | 684 个测试 / 2,793 条断言 | 2026-12-16 运行 `php vendor/bin/phpunit`（PHPUnit 13.4.5） |
 | 英文文档页 | 7 | `docs/*.md`，不含 `*.ru.md` |
 | 运行时 Composer 依赖 | 0 | `composer.json` 中的 `require`（仅 PHP 扩展） |
 | 支持的 PHP | 8.5+ | `composer.json` 的 `require.php`；CI 矩阵 `8.5.12` 和 `8.5` |
@@ -342,8 +375,10 @@ php_admin_value[auto_prepend_file] = /var/www/lib/PHP-Form-Spam-Checker/integrat
 （`config` 内的 `waf` 段，可选的顶层 `waf_mode`、`waf_skip`、`waf_match`、
 `waf_response`）。默认跳过列表保护 `/admin`、`/login`、`/auth`、`/wp-admin`、
 `/bitrix/admin`、`/cpanel`；显式指定 `waf_skip` 会替换该列表。
-响应码与响应体：`Accept: application/json` 或 `/api` URI 返回 `403` + JSON，
-其他情况返回 HTML，`silent` 表示 HTTP 200 加空响应体。
+响应码与响应体：`Accept: application/json`、`X-Requested-With: XMLHttpRequest`
+或 `/api` URI 返回 `403` + JSON，其他情况返回 HTML，`silent` 表示 HTTP 200
+加空响应体；`response = redirect`（2.4）对被拦截的非 JS 表单返回 `303`，
+跳转到本地 `location`。
 
 对于非 PHP 后端：`bin/waf-check`（`0` 放行、`2` 拦截、`3` 错误）。
 完整指南：[docs/WAF.md](docs/WAF.md)。

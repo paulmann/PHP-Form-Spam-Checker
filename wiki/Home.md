@@ -8,11 +8,23 @@ and why (`README.md`, opening paragraph).
 
 ![PHP Form Spam Checker](https://github.com/paulmann/PHP-Form-Spam-Checker/raw/main/assets/social-preview.png)
 
-The current release is **2.3.0** (2026-12-11, `CHANGELOG.md`, section `[2.3.0]`): an oversized
-request body is now a **reject**, not a bannable offence. Version 2.2 (2026-11-06, section
-`[2.2.0]`) added the registry of rejected (unsent) forms; 2.1 added the firewall bridge and
-deployment hardening:
+The current release is **2.4.0** (2026-12-16, `CHANGELOG.md`, section `[2.4.0]`): per-field language
+rules, host aliases and `bin/spam-doctor`. Version 2.3 (2026-12-11, section `[2.3.0]`) turned an
+oversized body into a reject; 2.2 added the registry of rejected forms; 2.1 added the firewall
+bridge and deployment hardening:
 
+- **Per-field language rules and field selection** (2.4.0) — `language.fields` accepts a map
+  `field => rules` (each field, free text included, has its own `require_cyrillic`, `min_letters`,
+  `missing_score`, optional `min_cyrillic_ratio`); `language.exclude` and
+  `language.mixed_script.fields`/`exclude` narrow both signals; `keywords`, `links`, `length` and
+  `repetition` accept `fields` / `exclude`.
+- **Host aliases and diagnostics** (2.4.0) — `site` / `aliases` / `hosts` in a site config are
+  honoured by `FormGuard`, `WafGuard` and `bin/spam-doctor`, which validates the config and checks
+  storage, log, cache, fail2ban and rejected paths (also as the PHP-FPM user with `--user`).
+- **Guard responses** (2.4.0) — `response = auto` treats `X-Requested-With: XMLHttpRequest` as
+  AJAX; `response = redirect` answers a blocked non-JS form with `303` to a local `location`.
+- **Registry ownership** (2.4.0) — `bin/rejected-forms` keeps uid/gid/mode of rewritten records
+  and gives new files the registry directory owner; `--owner=USER[:GROUP]` overrides.
 - **Oversized body is a reject, not a ban** (2.3.0) — a text body above `waf.max_body_bytes` is
   answered with `413 Payload Too Large` (`X-WAF: rejected`) naming the configured limit and never
   writes a `PHPFSC BAN` line, so one large attachment can no longer take a white IP offline.
@@ -21,7 +33,8 @@ deployment hardening:
   submission (masked unless `--reveal`) so it can be triaged, replayed on the same host or purged.
 - **Cyrillic requirement for names** (`language.require_cyrillic`, 2.1.2) — an opt-in rule, disabled by
   default: configured name fields must contain a Cyrillic letter, a Latin-only name scores `missing_score`
-  (60 where it should block), and e-mail, company and free-text fields are never checked.
+  (60 where it should block), and e-mail, company and free-text fields are never checked unless
+  named explicitly in `language.fields` (2.4).
 - **Fail2Ban bridge** — every hard-spam verdict and every escalating WAF block appends one timestamped
   `PHPFSC BAN ip=…` line to a per-site log, ready for a Fail2Ban filter and jail.
 - **Application auto-ban** — the `autoban` check rejects an IP before any other check after N hard

@@ -1,4 +1,4 @@
-# PHP Form Spam Checker 2.3.0
+# PHP Form Spam Checker 2.4.0
 
 > **Читать:** [English](README.md) · Русский · [Español](README.es.md) · [Deutsch](README.de.md) · [中文](README.zh.md) · [हिन्दी](README.hi.md)
 
@@ -19,7 +19,7 @@ runtime, и каждый вердикт несёт доказательства:
 [**Wiki**](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) · [**Документация**](https://github.com/paulmann/PHP-Form-Spam-Checker/tree/main/docs) · [**Релизы**](https://github.com/paulmann/PHP-Form-Spam-Checker/releases) · [**Changelog**](CHANGELOG.md) · [**Issues**](https://github.com/paulmann/PHP-Form-Spam-Checker/issues) · [**Безопасность**](SECURITY.md) · [**Для агентов**](AGENTS.md) · [**English**](README.md)
 
 > **Состояние документации.** Цифры в этом README измерены по дереву репозитория
-> 11 декабря 2026 года (версия 2.3.0); рядом с каждой цифрой названа команда.
+> 16 декабря 2026 года (версия 2.4.0); рядом с каждой цифрой названа команда.
 > Подробные руководства — в [Wiki](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki)
 > и в `docs/`; неинтерактивный контракт для агентов — [`AGENTS.md`](AGENTS.md).
 
@@ -27,6 +27,7 @@ runtime, и каждый вердикт несёт доказательства:
 
 ## Содержание
 
+- [Что изменилось в 2.4.0](#что-изменилось-в-240)
 - [Что изменилось в 2.3.0](#что-изменилось-в-230)
 - [Что изменилось в 2.2.0](#что-изменилось-в-220)
 - [Что изменилось в 2.1.2](#что-изменилось-в-212)
@@ -55,6 +56,46 @@ runtime, и каждый вердикт несёт доказательства:
 - [Лицензия](#лицензия)
 
 ---
+
+## Что изменилось в 2.4.0
+
+2.4 делает интеграцию настраиваемой: правила языка по полям, псевдонимы хостов и
+диагностика — без поломки конфигурации 2.3.0.
+
+- **Правила языка по полям.** `language.fields` принимает map `поле => правила`:
+  у каждого поля — включая свободный текст `message` — свои `require_cyrillic`,
+  `min_letters`, `missing_score` и опционально `min_cyrillic_ratio`.
+  `language.exclude` убирает поле из обеих языковых проверок,
+  `language.mixed_script.fields` / `exclude` ограничивают проверку смешанных
+  алфавитов, а `evidence` называет поле, число букв, число кириллических и долю.
+  Старый списочный формат работает как раньше; некорректные значения пишутся в
+  `error_log()`, правило отбрасывается или исправляется (fail-open).
+- **Псевдонимы хостов.** Конфиг сайта может перечислить другие обслуживаемые
+  хосты: `'site' => 'example.ru', 'aliases' => ['www.example.ru']` (или
+  `'hosts'`). `FormGuard` и `WafGuard` находят один и тот же конфиг для каждого
+  хоста, явный файл `<host>.php` сохраняет приоритет, а канонический `site`
+  по-прежнему задаёт storage, журналы и реестр отклонённых заявок.
+- **`bin/spam-doctor`.** Диагностика конфигурации и интеграции без трафика:
+  неизвестные ключи, неверные значения, выбранный файл конфига, `mode`/`form`/
+  `response`/`match`/`skip`, включённые проверки и их поля, итоговый
+  `language`-фильтр, доступность storage, log, cache, fail2ban и rejected
+  (`--user` проверяет от имени PHP-FPM; `--json` для машин; коды 0/1/2).
+- **Владелец файлов реестра.** `bin/rejected-forms` сохраняет uid/gid/mode
+  перезаписанных записей и даёт новым файлам владельца каталога реестра, так что
+  CLI, запущенный от root, больше не оставляет root-овые файлы `0600`, которые не
+  может прочитать пользователь сайта; `--owner=USER[:GROUP]` переопределяет.
+- **Выбор полей для текстовых проверок.** `keywords`, `links`, `length`,
+  `repetition` принимают `fields` (список или `{include, exclude}`) и `exclude`;
+  `page_url` можно убрать только из проверки ссылок.
+- **AJAX и redirect.** `response = auto` считает `X-Requested-With:
+  XMLHttpRequest` AJAX-запросом и отвечает JSON; `response = redirect` отвечает
+  заблокированной не-JS форме `303` на локальный `location` (опционально
+  `status` и флаг результата `flag`).
+- **Рецепт статической HTML-формы** (`examples/static-form/` + docs): какие
+  проверки работают без полей, отрисованных PHP, какие выключить, как выбрать
+  ответ.
+
+См. [CHANGELOG.md](CHANGELOG.md) и [docs/INTEGRATION.md](docs/INTEGRATION.md).
 
 ## Что изменилось в 2.3.0
 
@@ -221,16 +262,16 @@ flowchart TD
 
 ## В цифрах
 
-Измерено по дереву репозитория 11 декабря 2026 года на коммите `30d4e14`; рядом с
+Измерено по дереву репозитория 16 декабря 2026 года на коммите `4ba79a8`; рядом с
 каждой цифрой — команда, которой она получена.
 
 | Поверхность | Количество | Чем измерено |
 |---|---|---|
-| PHP-файлы / строки в `src/` | 96 / 13 128 | `find src -name '*.php'` и `wc -l` |
+| PHP-файлы / строки в `src/` | 102 / 15 196 | `find src -name '*.php'` и `wc -l` |
 | Проверки конвейера | 20 | файлы `src/Check/` без `SpamCheckInterface.php` |
 | Правила WAF | 9 | файлы `src/Waf/Rules/` |
-| Тестовые методы | 628 | объявления `public function test` в `tests/` |
-| Тестовый набор | 632 теста / 2 458 проверок | `php vendor/bin/phpunit` 11 декабря 2026 года (PHPUnit 13.4.5) |
+| Тестовые методы | 680 | объявления `public function test` в `tests/` |
+| Тестовый набор | 684 теста / 2 793 проверки | `php vendor/bin/phpunit` 16 декабря 2026 года (PHPUnit 13.4.5) |
 | Страницы документации (EN) | 7 | `docs/*.md` без `*.ru.md` |
 | Runtime-зависимости Composer | 0 | `require` в `composer.json` (только расширения PHP) |
 | Поддерживаемый PHP | 8.5+ | `require.php` в `composer.json`; матрица CI `8.5.12` и `8.5` |
@@ -357,8 +398,10 @@ php_admin_value[auto_prepend_file] = /var/www/lib/PHP-Form-Spam-Checker/integrat
 `waf` внутри `config`, необязательные ключи верхнего уровня `waf_mode`,
 `waf_skip`, `waf_match`, `waf_response`). Стандартный skip-список закрывает
 `/admin`, `/login`, `/auth`, `/wp-admin`, `/bitrix/admin`, `/cpanel`; явный
-`waf_skip` заменяет его. Ответы: `403` + JSON для `Accept: application/json`
-или URI `/api`, иначе HTML; `silent` — HTTP 200 с пустым телом.
+`waf_skip` заменяет его. Ответы: `403` + JSON для `Accept: application/json`,
+`X-Requested-With: XMLHttpRequest` или URI `/api`, иначе HTML; `silent` —
+HTTP 200 с пустым телом; `response = redirect` (2.4) отвечает не-JS форме
+`303` на локальный `location`.
 
 Для не-PHP бэкендов: `bin/waf-check` (`0` — пропустить, `2` — блок,
 `3` — ошибка). Полное руководство: [docs/WAF.md](docs/WAF.md).

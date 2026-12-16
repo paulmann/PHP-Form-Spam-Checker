@@ -137,7 +137,7 @@ small (1–4 MiB) because it only bounds the text the content rules scan.
 | `waf_response = json` | `application/json` body `{"ok":false,"error":"waf_blocked","message":"…"}` |
 | `waf_response = html` | minimal HTML block page |
 | `waf_response = silent` | HTTP 200 with an empty body |
-| `waf_response = auto` (default) | JSON for `Accept: application/json` or `/api`-like URIs, HTML otherwise |
+| `waf_response = auto` (default) | JSON for `X-Requested-With: XMLHttpRequest`, `Accept: application/json` or `/api`-like URIs, HTML otherwise |
 
 The table is `docs/WAF.md`, Response behaviour. `monitor` mode never changes the response.
 

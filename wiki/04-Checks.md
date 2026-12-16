@@ -69,7 +69,7 @@ modules and defaults, where the reference deployments may use a different value 
 | Content | `keywords` | on | 12 points per hit, max 90 |
 | Contact | `email` | on | invalid 40; disposable 70 |
 | Content | `repetition` | on | runs and repeats → 25, max 60 |
-| Content | `language` | off | mixed scripts → 20, max 40 |
+| Content | `language` | off | mixed scripts → 20, max 40; per-field Cyrillic rules → `missing_score` (40; 60 = spam), optional `min_cyrillic_ratio` |
 | Network | `abuseipdb` | off | confidence at or above the threshold → spam (score = confidence) |
 | Network | `dnsbl` | off | listing → spam 100 |
 | Domain | `spf` | off | no usable policy → 10 |
@@ -96,7 +96,7 @@ there is no DKIM check in `defaultChecks()` (`README.md`, Check modules and defa
 | `keywords` | multibyte substring scoring plus optional PCRE | a B2B message mentioning "credit" or "seo" |
 | `email` | syntax, disposable-domain suffix match | a legitimate privacy-mail user |
 | `repetition` | character runs and repeated words | emphasis in ordinary prose |
-| `language` | Cyrillic and Latin letters inside one word; with `require_cyrillic` (opt-in, off by default) a Latin-only name field scores `missing_score` (40; 60 makes it hard spam) | brand names and transliterations |
+| `language` | Cyrillic and Latin letters inside one word; with `require_cyrillic` (opt-in, off by default) per-field rules from `language.fields` (2.4 map) fail a field with no Cyrillic or a Cyrillic ratio below `min_cyrillic_ratio`; the field's `missing_score` adds up (40; 60 makes it hard spam; free text only when named explicitly) | brand names and transliterations |
 
 Semantics and tuning for each row are in `docs/CHECKS.md`, section Local checks; the scores above
 come from `docs/CONFIG.md`, Full default tree.

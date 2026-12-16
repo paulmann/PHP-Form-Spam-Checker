@@ -1,4 +1,4 @@
-# PHP Form Spam Checker 2.3.0
+# PHP Form Spam Checker 2.4.0
 
 > **Read in:** English · [Русский](README.ru.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [中文](README.zh.md) · [हिन्दी](README.hi.md)
 
@@ -19,7 +19,7 @@ with which scores, and why.
 [**Wiki**](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) · [**Docs**](https://github.com/paulmann/PHP-Form-Spam-Checker/tree/main/docs) · [**Releases**](https://github.com/paulmann/PHP-Form-Spam-Checker/releases) · [**Changelog**](CHANGELOG.md) · [**Issues**](https://github.com/paulmann/PHP-Form-Spam-Checker/issues) · [**Security**](SECURITY.md) · [**For agents**](AGENTS.md) · [**Русская версия**](README.ru.md)
 
 > **Documentation status.** The counts in this README were measured from the
-> repository tree on 2026-12-11 (version 2.3.0); the command that produced each
+> repository tree on 2026-12-16 (version 2.4.0); the command that produced each
 > figure is named beside it. Long-form guides live in the
 > [Wiki](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) and in `docs/`;
 > the non-interactive contract for agents is [`AGENTS.md`](AGENTS.md).
@@ -28,6 +28,7 @@ with which scores, and why.
 
 ## Contents
 
+- [What changed in 2.4.0](#what-changed-in-240)
 - [What changed in 2.3.0](#what-changed-in-230)
 - [What changed in 2.2.0](#what-changed-in-220)
 - [What changed in 2.1.2](#what-changed-in-212)
@@ -56,6 +57,46 @@ with which scores, and why.
 - [License](#license)
 
 ---
+
+## What changed in 2.4.0
+
+2.4 makes the integration tunable: per-field language rules, host aliases and
+diagnostics, without breaking a 2.3.0 configuration.
+
+- **Per-field language rules.** `language.fields` accepts a map `field => rules`:
+  each field — free text `message` included — carries its own
+  `require_cyrillic`, `min_letters`, `missing_score` and optional
+  `min_cyrillic_ratio`. `language.exclude` removes a field from both language
+  signals, `language.mixed_script.fields` / `exclude` limit the mixed-script
+  scan, and the evidence names the field with its letter count, Cyrillic count
+  and ratio. The legacy list form keeps working; invalid values are logged and
+  the rule is dropped or corrected (fail-open).
+- **Host aliases.** A site config may list the other hosts it serves:
+  `'site' => 'example.ru', 'aliases' => ['www.example.ru']` (or `'hosts'`).
+  `FormGuard` and `WafGuard` find the same config for every listed host, the
+  explicit `<host>.php` file keeps priority, and the canonical `site` still
+  drives storage, logs and the rejected registry.
+- **`bin/spam-doctor`.** Configuration and integration diagnostics without
+  traffic: unknown keys, invalid values, the selected config file,
+  mode/form/response/match/skip, enabled checks and fields, the final language
+  filter and access to storage, log, cache, fail2ban and rejected paths
+  (`--user` checks them as the PHP-FPM user; `--json` for machines; exit 0/1/2).
+- **Registry ownership.** `bin/rejected-forms` keeps the uid/gid/mode of
+  rewritten records and gives new files the registry directory owner, so a
+  root-run CLI no longer leaves root-owned `0600` files the site user cannot
+  read; `--owner=USER[:GROUP]` overrides it.
+- **Text-check field selection.** `keywords`, `links`, `length` and `repetition`
+  accept `fields` (list or `{include, exclude}`) and `exclude`; `page_url` can
+  be dropped from the link check alone.
+- **AJAX and redirect responses.** `response = auto` treats
+  `X-Requested-With: XMLHttpRequest` as AJAX and answers JSON; `response =
+  redirect` answers a blocked non-JS form with `303` to a configured local
+  `location` (optional `status` and result `flag`).
+- **Static HTML form recipe** (`examples/static-form/` + docs): which checks
+  work without PHP-rendered fields, which to keep off, and how to choose the
+  response.
+
+See [CHANGELOG.md](CHANGELOG.md) and [docs/INTEGRATION.md](docs/INTEGRATION.md).
 
 ## What changed in 2.3.0
 
@@ -207,7 +248,7 @@ All scores are 0–100; `spam` is a hard verdict that ignores the total.
 | Content | `keywords` | on | 12 per hit, max 90 |
 | Contact | `email` | on | invalid 40; disposable 70 |
 | Content | `repetition` | on | runs/repeats → 25, max 60 |
-| Content | `language` | off (opt-in per site) | mixed scripts → 20, max 40; `require_cyrillic` → no Cyrillic in a name adds `missing_score` (40; 60 = spam) |
+| Content | `language` | off (opt-in per site) | mixed scripts → 20, cap 40; `require_cyrillic` per field (2.4: field => rules, optional `min_cyrillic_ratio`); no Cyrillic adds the field's `missing_score` (40; 60 = spam) |
 | Network | `abuseipdb` | off | confidence ≥ 90 → **spam** (score = confidence) |
 | Network | `dnsbl` | off | listing → **spam** 100 |
 | Domain | `spf` | off | no usable policy → 10 |
@@ -219,16 +260,16 @@ yet — see [docs/CHECKS.md](docs/CHECKS.md#dkim).
 
 ## By the numbers
 
-Measured from the repository tree on 2026-12-11 at commit `30d4e14`; each figure
+Measured from the repository tree on 2026-12-16 at commit `4ba79a8`; each figure
 names the command that produced it.
 
 | Surface | Count | Measured from |
 |---|---|---|
-| PHP source files / lines | 96 / 13,128 | `find src -name '*.php'` and `wc -l` over `src/` |
+| PHP source files / lines | 102 / 15,196 | `find src -name '*.php'` and `wc -l` over `src/` |
 | Pipeline checks | 20 | files in `src/Check/` minus `SpamCheckInterface.php` |
 | WAF rules | 9 | files in `src/Waf/Rules/` |
-| Test methods | 628 | `public function test` declarations under `tests/` |
-| Test suite | 632 tests / 2,458 assertions | `php vendor/bin/phpunit` on 2026-12-11 (PHPUnit 13.4.5) |
+| Test methods | 680 | `public function test` declarations under `tests/` |
+| Test suite | 684 tests / 2,793 assertions | `php vendor/bin/phpunit` on 2026-12-16 (PHPUnit 13.4.5) |
 | English documentation pages | 7 | `docs/*.md` excluding `*.ru.md` |
 | Runtime Composer dependencies | 0 | `require` in `composer.json` (PHP extensions only) |
 | Supported PHP | 8.5+ | `require.php` in `composer.json`; CI matrix `8.5.12` and `8.5` |
@@ -356,8 +397,9 @@ guard uses (`waf` section inside `config`, optional top-level `waf_mode`,
 `waf_skip`, `waf_match`, `waf_response`). The default skip list protects
 `/admin`, `/login`, `/auth`, `/wp-admin`, `/bitrix/admin`, `/cpanel`; an
 explicit `waf_skip` replaces it. Response codes and bodies: `403` + JSON for
-`Accept: application/json` or `/api` URIs, HTML otherwise, `silent` = HTTP 200
-with an empty body.
+`Accept: application/json`, `X-Requested-With: XMLHttpRequest` or `/api` URIs,
+HTML otherwise, `silent` = HTTP 200 with an empty body; `response = redirect`
+(2.4) answers a non-JS form with `303` to a local `location`.
 
 For non-PHP back ends: `bin/waf-check` (`0` allow, `2` block, `3` error).
 Full guide: [docs/WAF.md](docs/WAF.md).
