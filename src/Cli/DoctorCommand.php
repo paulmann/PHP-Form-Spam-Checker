@@ -68,12 +68,18 @@ final class DoctorCommand
      */
     public function __construct(?Closure $out = null, ?Closure $err = null)
     {
-        $this->out = $out ?? static function (string $text): void {
-            fwrite(STDOUT, $text);
-        };
-        $this->err = $err ?? static function (string $text): void {
-            fwrite(STDERR, $text);
-        };
+        $this->out = $out ?? self::writeOut(...);
+        $this->err = $err ?? self::writeErr(...);
+    }
+
+    private static function writeOut(string $text): void
+    {
+        fwrite(STDOUT, $text);
+    }
+
+    private static function writeErr(string $text): void
+    {
+        fwrite(STDERR, $text);
     }
 
     /**
@@ -130,6 +136,28 @@ final class DoctorCommand
     }
 
     /**
+     * Resolve `--user`: null when absent or when the platform has no POSIX lookup
+     * (a warning is added), fatal for an unknown account.
+     *
+     * @param list<string> $warnings
+     */
+    private function resolveUser(string $user, array &$warnings): ?string
+    {
+        if ($user === '') {
+            return null;
+        }
+
+        $posix = \function_exists('posix_getpwnam');
+        $warnings = $posix ? $warnings : [...$warnings, '--user is ignored: POSIX user lookup is not available on this platform'];
+
+        if ($posix && !PathAccess::userExists($user)) {
+            throw new RuntimeException(\sprintf('unknown user "%s"', $user));
+        }
+
+        return $posix ? $user : null;
+    }
+
+    /**
      * @param  array<string, string|bool> $options
      * @return array<string, mixed>
      */
@@ -146,16 +174,7 @@ final class DoctorCommand
         $configPath = $this->optionString($options, 'config');
         $user = $this->optionString($options, 'user');
 
-        $targetUser = null;
-        if ($user !== '') {
-            if (!\function_exists('posix_getpwnam')) {
-                $warnings[] = '--user is ignored: POSIX user lookup is not available on this platform';
-            } elseif (!PathAccess::userExists($user)) {
-                throw new RuntimeException(\sprintf('unknown user "%s"', $user));
-            } else {
-                $targetUser = $user;
-            }
-        }
+        $targetUser = $this->resolveUser($user, $warnings);
 
         if ($configPath !== '') {
             if (!is_file($configPath)) {
@@ -511,12 +530,13 @@ final class DoctorCommand
         }
 
         $location = \is_string($raw['location'] ?? null) ? trim($raw['location']) : '';
-        if ($location === '' || !str_starts_with($location, '/') || str_starts_with($location, '//')) {
+        $localLocation = $location !== '' && str_starts_with($location, '/') && !str_starts_with($location, '//');
+
+        if (!$localLocation) {
             $warnings[] = \sprintf(
                 'redirect.location must be a local path starting with "/" (got %s); the guard falls back to the HTML page',
                 self::describe($raw['location'] ?? null),
             );
-            $location = '';
         }
 
         $status = $raw['status'] ?? 303;
@@ -531,7 +551,11 @@ final class DoctorCommand
             $flag = '';
         }
 
-        return ['location' => $location, 'status' => $status, 'flag' => $flag];
+        if (!$localLocation) {
+            return null;
+        }
+
+        return ['location' => $location, 'status' => $status, 'flag' => trim($flag)];
     }
 
     /**
@@ -838,10 +862,8 @@ final class DoctorCommand
             . \sprintf(' (fields from %s)', self::text($language['fields_source'] ?? 'list'));
 
         if (\is_array($language['fields'] ?? null)) {
-            foreach ($language['fields'] as $rule) {
-                if (!\is_array($rule)) {
-                    continue;
-                }
+            foreach ($language['fields'] as $entry) {
+                $rule = \is_array($entry) ? $entry : [];
 
                 $lines[] = \sprintf(
                     '  field %-12s require_cyrillic=%s min_letters=%d missing_score=%d min_cyrillic_ratio=%s',

@@ -81,13 +81,19 @@ final class RejectedFormsCommand
      */
     public function __construct(?Closure $out = null, ?Closure $err = null, ?Closure $transport = null)
     {
-        $this->out = $out ?? static function (string $text): void {
-            fwrite(STDOUT, $text);
-        };
-        $this->err = $err ?? static function (string $text): void {
-            fwrite(STDERR, $text);
-        };
+        $this->out = $out ?? self::writeOut(...);
+        $this->err = $err ?? self::writeErr(...);
         $this->transport = $transport;
+    }
+
+    private static function writeOut(string $text): void
+    {
+        fwrite(STDOUT, $text);
+    }
+
+    private static function writeErr(string $text): void
+    {
+        fwrite(STDERR, $text);
     }
 
     /**
