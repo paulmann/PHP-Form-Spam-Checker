@@ -8,6 +8,7 @@ use Closure;
 use FormSpamChecker\Config;
 use FormSpamChecker\Integration\RejectedStore;
 use FormSpamChecker\Integration\ReplayRequest;
+use FormSpamChecker\Support\FileOwner;
 use InvalidArgumentException;
 use Throwable;
 
@@ -58,7 +59,7 @@ final class RejectedFormsCommand
      * @var list<string>
      */
     private const array VALUE_OPTIONS = [
-        'config', 'path', 'site', 'form', 'status', 'since', 'limit', 'url', 'reason', 'older-than',
+        'config', 'path', 'site', 'form', 'status', 'since', 'limit', 'url', 'reason', 'older-than', 'owner',
     ];
 
     /** @var Closure(string): void */
@@ -436,8 +437,8 @@ final class RejectedFormsCommand
     }
 
     /**
-     * @param  array<string, string|bool>                            $options
-     * @return array{config: Config, root: string, explicit: string}
+     * @param  array<string, string|bool>                                                                   $options
+     * @return array{config: Config, root: string, explicit: string, owner: array{uid: int, gid: int}|null}
      */
     private function context(array $options): array
     {
@@ -447,6 +448,9 @@ final class RejectedFormsCommand
             $environmentPath = getenv('SPAM_CHECKER_CONFIG');
             $configPath = \is_string($environmentPath) ? $environmentPath : '';
         }
+
+        $ownerRaw = $this->optionString($options, 'owner');
+        $owner = $ownerRaw !== '' ? FileOwner::parse($ownerRaw) : null;
 
         $config = $configPath !== '' ? Config::fromFile($configPath) : new Config();
         $explicit = rtrim($config->string('rejected.path'), '/\\');
@@ -463,25 +467,26 @@ final class RejectedFormsCommand
             }
         }
 
-        return ['config' => $config, 'root' => $root, 'explicit' => $explicit];
+        return ['config' => $config, 'root' => $root, 'explicit' => $explicit, 'owner' => $owner];
     }
 
     /**
-     * @param  array{config: Config, root: string, explicit: string} $context
-     * @param  array<string, string|bool>                            $options
+     * @param  array{config: Config, root: string, explicit: string, owner: array{uid: int, gid: int}|null} $context
+     * @param  array<string, string|bool>                                                                   $options
      * @return list<RejectedStore>
      */
     private function stores(array $context, array $options): array
     {
         $config = $context['config'];
+        $owner = $context['owner'];
         $site = $this->optionString($options, 'site');
 
         if ($context['explicit'] !== '') {
-            return [new RejectedStore($config, $site !== '' ? $site : basename($context['explicit']), $context['explicit'])];
+            return [new RejectedStore($config, $site !== '' ? $site : basename($context['explicit']), $context['explicit'], $owner)];
         }
 
         if ($site !== '') {
-            return [new RejectedStore($config, $site, $context['root'] . DIRECTORY_SEPARATOR . self::slug($site))];
+            return [new RejectedStore($config, $site, $context['root'] . DIRECTORY_SEPARATOR . self::slug($site), $owner)];
         }
 
         $stores = [];
@@ -494,7 +499,7 @@ final class RejectedFormsCommand
                 }
 
                 if (is_dir($context['root'] . DIRECTORY_SEPARATOR . $entry)) {
-                    $stores[] = new RejectedStore($config, $entry, $context['root'] . DIRECTORY_SEPARATOR . $entry);
+                    $stores[] = new RejectedStore($config, $entry, $context['root'] . DIRECTORY_SEPARATOR . $entry, $owner);
                 }
             }
         }
@@ -503,8 +508,8 @@ final class RejectedFormsCommand
     }
 
     /**
-     * @param  array{config: Config, root: string, explicit: string} $context
-     * @param  array<string, string|bool>                            $options
+     * @param  array{config: Config, root: string, explicit: string, owner: array{uid: int, gid: int}|null} $context
+     * @param  array<string, string|bool>                                                                   $options
      * @return array{0: RejectedStore, 1: array<string, mixed>}|null
      */
     private function findRecord(array $context, array $options, string $id): ?array
@@ -909,6 +914,10 @@ Commands:
   purge                    delete old records; --older-than=DAYS, --confirm to delete
 
 Every command: --config=PATH (or SPAM_CHECKER_CONFIG), --path=REGISTRY_ROOT, --site=SITE.
+Records rewritten by ignore/replay keep their uid/gid/mode; new files take the
+registry directory owner. --owner=USER[:GROUP] overrides the owner of written
+files (POSIX only). Run as the site's PHP user (runuser -u <site> -- ...) when
+possible so no file needs chown at all.
 Personal data is masked unless --reveal is given. Exit codes:
   0 success; 1 record/operation refused; 2 usage error; 3 storage or transport error.
 

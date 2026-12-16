@@ -15,6 +15,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `sql_injection`) still scan every non-excluded field. A field can now be
   dropped from one check (for example `links.exclude => ['page_url']`) without
   a global `fields.exclude` entry.
+- **`bin/rejected-forms` keeps file ownership:** a record rewritten by
+  `ignore` / `replay` keeps its uid, gid and mode; a new record and new
+  registry directories inherit the owner of the registry directory instead of
+  the process euid (so a root-run CLI no longer leaves root-owned `0600`
+  records the PHP-FPM user cannot read). `--owner=USER[:GROUP]` (POSIX)
+  overrides the owner of written files; the docs recommend `runuser -u <site> --`.
 - **`bin/spam-doctor`** — configuration and integration diagnostics without
   traffic: syntax and types, warnings for unknown keys, the config file
   selected for a site (aliases included), `mode` / `form` / `response` /

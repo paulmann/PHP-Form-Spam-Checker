@@ -7,6 +7,7 @@ namespace FormSpamChecker\Integration;
 use FormSpamChecker\Config;
 use FormSpamChecker\Data\RequestData;
 use FormSpamChecker\Data\Verdict;
+use FormSpamChecker\Support\FileOwner;
 use FormSpamChecker\Waf\WafRequest;
 use FormSpamChecker\Waf\WafVerdict;
 use JsonException;
@@ -98,13 +99,17 @@ final class RejectedStore
     ];
 
     /**
-     * @param string|null $directory explicit per-site registry directory (CLI and tests);
-     *                               null derives it from configuration
+     * @param string|null                    $directory explicit per-site registry directory (CLI and tests);
+     *                                                  null derives it from configuration
+     * @param array{uid: int, gid: int}|null $owner     explicit owner for every file this store writes
+     *                                                  (bin/rejected-forms --owner); null keeps the
+     *                                                  existing owner and inherits the directory's
      */
     public function __construct(
         private readonly Config $config,
         private readonly string $site,
         private readonly ?string $directory = null,
+        private readonly ?array $owner = null,
     ) {}
 
     /**
@@ -744,8 +749,19 @@ final class RejectedStore
     {
         $filesDirectory = $directory . DIRECTORY_SEPARATOR . 'files' . DIRECTORY_SEPARATOR . $id;
 
-        if (!is_dir($filesDirectory) && !@mkdir($filesDirectory, 0700, true) && !is_dir($filesDirectory)) {
-            return null;
+        $created = false;
+
+        if (!is_dir($filesDirectory)) {
+            if (!@mkdir($filesDirectory, 0700, true) && !is_dir($filesDirectory)) {
+                return null;
+            }
+
+            $created = true;
+        }
+
+        if ($created) {
+            FileOwner::apply($filesDirectory, $this->ownerForNew($directory));
+            @chmod($filesDirectory, 0700);
         }
 
         $safe = self::safeFileName($name);
@@ -761,6 +777,7 @@ final class RejectedStore
             return null;
         }
 
+        FileOwner::apply($target, $this->ownerForNew($filesDirectory));
         @chmod($target, 0600);
 
         return implode('/', ['files', $id, basename($target)]);
@@ -1168,11 +1185,25 @@ final class RejectedStore
         $target = $directory . DIRECTORY_SEPARATOR . $id . self::RECORD_SUFFIX;
         $tmp = $target . '.tmp.' . bin2hex(random_bytes(4));
 
+        // A record that already exists keeps its uid/gid/mode (an operator may
+        // have widened it); a new one is 0600 and owned like the directory, not
+        // like the process euid — a root-run CLI must not leave a root-owned
+        // file the PHP-FPM user cannot read.
+        $existing = FileOwner::stat($target);
+        if ($existing !== null) {
+            $mode = $existing['mode'] > 0 ? $existing['mode'] : 0600;
+            $owner = $this->owner ?? ['uid' => $existing['uid'], 'gid' => $existing['gid']];
+        } else {
+            $mode = 0600;
+            $owner = $this->ownerForNew($directory);
+        }
+
         if (@file_put_contents($tmp, $encoded, LOCK_EX) === false) {
             return false;
         }
 
-        @chmod($tmp, 0600);
+        FileOwner::apply($tmp, $owner);
+        @chmod($tmp, $mode);
 
         if (!@rename($tmp, $target)) {
             @unlink($tmp);
@@ -1180,9 +1211,26 @@ final class RejectedStore
             return false;
         }
 
-        @chmod($target, 0600);
+        @chmod($target, $mode);
 
         return true;
+    }
+
+    /**
+     * Owner for a new file or directory: the explicit --owner, otherwise the
+     * owner of the directory the file is created in.
+     *
+     * @return array{uid: int, gid: int}|null
+     */
+    private function ownerForNew(string $directory): ?array
+    {
+        if ($this->owner !== null) {
+            return $this->owner;
+        }
+
+        $stat = FileOwner::stat($directory);
+
+        return $stat === null ? null : ['uid' => $stat['uid'], 'gid' => $stat['gid']];
     }
 
     /**
@@ -1223,12 +1271,19 @@ final class RejectedStore
         $root = \dirname($directory);
 
         foreach ([$root, $directory] as $path) {
-            if (!is_dir($path) && !@mkdir($path, 0700, true) && !is_dir($path)) {
+            if (is_dir($path)) {
+                continue;
+            }
+
+            $owner = $this->ownerForNew(\dirname($path));
+
+            if (!@mkdir($path, 0700, true) && !is_dir($path)) {
                 error_log('[rejected] cannot create registry directory: ' . $path);
 
                 return false;
             }
 
+            FileOwner::apply($path, $owner);
             @chmod($path, 0700);
         }
 
@@ -1241,6 +1296,7 @@ final class RejectedStore
                 . "<IfModule !mod_authz_core.c>\n    Deny from all\n</IfModule>\n",
                 LOCK_EX,
             );
+            FileOwner::apply($htaccess, $this->ownerForNew($root));
             @chmod($htaccess, 0600);
         }
 

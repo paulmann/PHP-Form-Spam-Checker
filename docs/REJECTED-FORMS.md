@@ -143,6 +143,11 @@ Every command accepts `--config=PATH` (or `SPAM_CHECKER_CONFIG`),
 `--path=REGISTRY_ROOT` and `--site=SITE`. Exit codes: `0` success, `1` record or
 operation refused, `2` usage error, `3` storage/transport error.
 
+Mutating commands (`ignore`, `replay`, `purge`) keep the existing owner and
+mode of rewritten records and give new files the registry directory owner;
+`--owner=USER[:GROUP]` (POSIX) overrides that for every file the command
+writes. See [Permissions and operations](#permissions-and-operations).
+
 `replay` is a dry run by default and prints the original rejection reason before
 sending. Safety rules: the target defaults to the record's own URL; a different
 host is refused unless `--allow-host-change` is passed; Cookie and Authorization
@@ -163,6 +168,21 @@ being sent without its attachments.
   are personal data, so treat a backup with the same care.
 - On a multi-server setup the guard must see the same directory (shared volume),
   or every server keeps its own registry.
+- **Ownership.** A record rewritten by `ignore` / `replay` keeps its uid, gid
+  and mode; a new record inherits the owner of the registry directory instead
+  of the process euid (`0600` for new files, `0700` for new directories, the
+  `.htaccess` too). This is what keeps a root-run CLI from leaving root-owned
+  `0600` files the site's PHP-FPM user can no longer read. Even so, run the
+  CLI as the site's PHP user when you can, so no `chown` is needed at all:
+
+  ```bash
+  runuser -u support -- php bin/rejected-forms ignore <id> --reason="false positive"
+  ```
+
+  When the command must run as another user, pass `--owner=USER[:GROUP]`
+  (POSIX only, names or numeric ids); it overrides the owner of every file the
+  command writes. `chown`/`chgrp` are best-effort: on a platform without them
+  (Windows) the filesystem decides ownership and `--owner` is refused.
 
 ## Timestamps and time zones
 

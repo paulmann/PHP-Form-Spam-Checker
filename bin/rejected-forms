@@ -15,9 +15,15 @@ declare(strict_types=1);
  *   php bin/rejected-forms ignore <id> --reason=TEXT [--json]
  *   php bin/rejected-forms purge  [--older-than=DAYS] [--confirm] [--json]
  *
- * Every command accepts --config=PATH (or SPAM_CHECKER_CONFIG) and
- * --path=REGISTRY_ROOT; without them the shared guard's var/rejected tree is
- * read, which is where FormGuard/WafGuard write when the registry is enabled.
+ * Every command accepts --config=PATH (or SPAM_CHECKER_CONFIG),
+ * --path=REGISTRY_ROOT and --site=SITE; mutating commands also accept
+ * --owner=USER[:GROUP] (POSIX) to set the owner of the files they write.
+ * Without --owner, rewritten records keep their uid/gid/mode and new files
+ * take the registry directory owner, so a root-run CLI does not leave
+ * root-owned records the PHP-FPM user cannot read — prefer running as the
+ * site user anyway: runuser -u <site> -- php bin/rejected-forms ...
+ * Without --config/--path the shared guard's var/rejected tree is read, which
+ * is where FormGuard/WafGuard write when the registry is enabled.
  *
  * Personal data is masked unless --reveal is passed on purpose. replay is a
  * dry run unless --confirm is passed, never sends Cookie/Authorization and
