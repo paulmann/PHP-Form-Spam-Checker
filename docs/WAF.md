@@ -388,7 +388,7 @@ the content rules scan.
 | `waf_response = 'json'` | `Content-Type: application/json`, body `{"ok":false,"error":"waf_blocked","message":"…"}` |
 | `waf_response = 'html'` | `Content-Type: text/html`, minimal block page |
 | `waf_response = 'silent'` | HTTP `200` with an empty body; the bot is not told it was blocked |
-| `waf_response = 'auto'` (default) | JSON when `Accept: application/json` or the URI looks like `/api`, `/ajax`, `/json`; HTML otherwise |
+| `waf_response = 'auto'` (default) | JSON when `X-Requested-With: XMLHttpRequest`, `Accept: application/json`, or the URI looks like `/api`, `/ajax`, `/json`; HTML otherwise |
 
 `monitor` mode never changes the response: it computes and logs only.
 

@@ -169,7 +169,11 @@ Rollout:
 
 In `enforce` mode a spam request receives HTTP 400 and the application never
 runs. `response = silent` returns HTTP 200 with an empty body (useful to avoid
-telling a bot that it was detected).
+telling a bot that it was detected). `response = auto` answers JSON when the
+request is AJAX (`X-Requested-With: XMLHttpRequest`), asks for
+`Accept: application/json`, or the URI looks like `/api`, `/ajax`, `/json`;
+HTML otherwise. `response = redirect` answers `303` to the configured
+`location` (see [CONFIG.md](CONFIG.md#shared-guard-site-configuration)).
 
 ### Controller integration
 

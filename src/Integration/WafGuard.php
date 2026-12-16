@@ -344,7 +344,9 @@ final class WafGuard
 
         if ($type === 'auto') {
             $accept = $request->header('accept');
-            $type = str_contains($accept, 'application/json')
+            $ajax = strtolower(trim($request->header('x-requested-with'))) === 'xmlhttprequest';
+            $type = $ajax
+                || str_contains($accept, 'application/json')
                 || preg_match('#/(api|ajax|json)(/|\.|$)#i', $request->uri) === 1
                 ? 'json'
                 : 'html';

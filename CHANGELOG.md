@@ -15,6 +15,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `sql_injection`) still scan every non-excluded field. A field can now be
   dropped from one check (for example `links.exclude => ['page_url']`) without
   a global `fields.exclude` entry.
+- **AJAX detection in `response = auto`:** `FormGuard` and `WafGuard` answer
+  JSON not only for `Accept: application/json` or an `/api`-like URI but also
+  for `X-Requested-With: XMLHttpRequest`, as `fetch`/XHR forms send it.
 - **`bin/rejected-forms` keeps file ownership:** a record rewritten by
   `ignore` / `replay` keeps its uid, gid and mode; a new record and new
   registry directories inherit the owner of the registry directory instead of

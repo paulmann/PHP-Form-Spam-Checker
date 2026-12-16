@@ -289,7 +289,11 @@ final class FormGuard
 
             $uriValue = $server['REQUEST_URI'] ?? $_SERVER['REQUEST_URI'] ?? '';
             $uri = \is_string($uriValue) ? $uriValue : '';
-            $type = str_contains($accept, 'application/json') || preg_match('#/(api|ajax|json)(/|\.|$)#i', $uri) === 1
+
+            $requestedWithValue = $server['HTTP_X_REQUESTED_WITH'] ?? $_SERVER['HTTP_X_REQUESTED_WITH'] ?? '';
+            $ajax = \is_string($requestedWithValue) && strtolower(trim($requestedWithValue)) === 'xmlhttprequest';
+
+            $type = $ajax || str_contains($accept, 'application/json') || preg_match('#/(api|ajax|json)(/|\.|$)#i', $uri) === 1
                 ? 'json'
                 : 'html';
         }

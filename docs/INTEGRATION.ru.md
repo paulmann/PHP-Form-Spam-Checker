@@ -163,6 +163,10 @@ return [
 2. Смотрим `var/log/<host>.jsonl`, правим конфиг по ложным срабатываниям.
 3. Переключаем `mode = enforce`: спам получает HTTP 400, приложение его не
    видит. `response = silent` возвращает HTTP 200 с пустым телом.
+   `response = auto` отвечает JSON, если запрос AJAX (`X-Requested-With: XMLHttpRequest`),
+   просит `Accept: application/json` или URI похож на `/api`, `/ajax`, `/json`;
+   иначе — HTML. `response = redirect` отвечает `303` на заданный `location`
+   (см. [CONFIG.md](CONFIG.md#shared-guard-site-configuration)).
 
 ### Интеграция в контроллер
 
