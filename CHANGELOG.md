@@ -6,6 +6,55 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-19
+
+### Added
+
+- **`honeypot.autofill_guard`** (default `true`): a filled honeypot whose value
+  merely duplicates a non-honeypot field's value (case-insensitive, at least 3
+  characters — the autofilled e-mail) is ignored instead of producing hard
+  spam: reason `honeypot value duplicates field "email" (autofill ignored)`,
+  evidence `autofill_ignored` / `autofill_field`. Applies to `honeypot` and to
+  `dynamic_honeypot` in both dynamic and static mode; set it to `false` to
+  restore the blind hard verdict.
+- **`honeypot.traps`** (default `['website']`): legacy names that are checked
+  but never rendered by FormProtector; `Honeypot::trapFields()` and
+  `Honeypot::checkedStaticFields()`.
+- `CheckOutcome::ham()` accepts optional evidence.
+
+### Changed
+
+- Default `honeypot.fields` is `['_fs_hp']` (was `['website', '_fs_hp']`);
+  `website` lives in `honeypot.traps`, so bots posting it are still caught.
+- `FormProtector::fields()` renders the static list from
+  `behavioral.honeypot.static` when set, falling back to `honeypot.fields` —
+  matching what `dynamic_honeypot` checks in static mode.
+- Sites that configured only `time_trap.secret` now get `dynamic_honeypot`
+  registered and its field rendered; a submission without the expected `_hp_…`
+  field adds `behavioral.honeypot.missing_score` (10).
+- `bin/spam-doctor` shows `honeypot.traps` next to `fields` and evaluates the
+  effective honeypot secret including the `time_trap.secret` fallback.
+
+### Fixed
+
+- **Browser/password-manager autofill no longer rejects a real registration.**
+  A default configuration rendered the static hidden inputs `website` and
+  `_fs_hp`; the browser filled them with the entered e-mail and the honeypot
+  check turned that into a hard 100-point spam verdict (level2.ru,
+  2026-12-19). Three changes close the gap:
+  - `Honeypot::secret()` falls back to the shared `time_trap.secret`, as
+    documented since 2.0 and already done by `JsChallenge`. A site that signs
+    its time-trap tokens now gets the dynamic honeypot by default:
+    `FormProtector::fields()` renders only the hour-rotating `_hp_<12 hex>`
+    field, and `SpamChecker::defaultChecks()` registers `dynamic_honeypot`
+    instead of falling back to the static names.
+  - `website` moved from the default `honeypot.fields` (rendered) to the new
+    server-only `honeypot.traps`: a submission carrying it is still hard spam,
+    but FormProtector never renders that autofill-attracting name again.
+  - Rendered honeypot inputs carry autofill opt-out attributes
+    (`data-lpignore`, `data-1p-ignore`, `data-bwignore`, `data-form-type="other"`,
+    `autocapitalize="off"`, `spellcheck="false"`).
+
 ## [2.4.0] - 2026-12-16
 
 ### Added
@@ -338,7 +387,8 @@ Changed).
   `Data\RequestData`, returning `Data\CheckOutcome` (see
   `docs/MIGRATION-1-to-2.md`).
 
-[Unreleased]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.4.0...HEAD
+[Unreleased]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.5.0...HEAD
+[2.5.0]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.1.2...v2.2.0

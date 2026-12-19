@@ -47,14 +47,14 @@ return [
         ],
         'honeypot' => [
             'enabled' => true,
-            'fields' => ['website'],   // fixed hidden field in index.html
+            'fields' => ['_fs_contact_hp'], // fixed hidden field in index.html; not website (autofill magnet)
             'score' => 100,
         ],
         // Technical hidden fields are not user text. page_url is also dropped
         // from the link check only — a global exclude would hide it from every
         // check (and from the security checks too).
         'fields' => [
-            'exclude' => ['website', 'consent'],
+            'exclude' => ['_fs_contact_hp', 'consent'],
         ],
         'links' => [
             'enabled' => true,

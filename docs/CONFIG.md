@@ -20,6 +20,7 @@ upgrades.
 - [Shared-guard site configuration](#shared-guard-site-configuration)
 - [Fail2Ban and auto-ban (2.1)](#fail2ban-and-auto-ban-21)
 - [Language rules (`language.*`)](#language-rules-language)
+- [Honeypot, traps and autofill (2.5.0)](#honeypot-traps-and-autofill-250)
 - [Registry of rejected forms (2.2)](#registry-of-rejected-forms-22)
 
 ## Accessing configuration in code
@@ -60,10 +61,17 @@ guards therefore read the same file.
     ],
 
     // ------------------------------------------------------------ behavioural
-    'honeypot' => [            // 1.x keys, still used for static honeypot mode
+    'honeypot' => [            // static fallback + legacy traps; see Honeypot below
         'enabled' => true,
-        'fields' => ['website', '_fs_hp'],
+        // Rendered in static mode and checked always. `website` moved to
+        // `traps` in 2.5.0: browsers and password managers autofill that name.
+        'fields' => ['_fs_hp'],
+        // Legacy server-only traps: checked when a bot posts them, never rendered.
+        'traps' => ['website'],
         'score' => 100,
+        // Ignore a filled honeypot whose value duplicates a real field's value
+        // (autofilled e-mail) instead of returning hard spam.
+        'autofill_guard' => true,
     ],
     'time_trap' => [
         'enabled' => false,          // opt-in: requires a rendered secret
@@ -587,6 +595,52 @@ free-text `message` included, can be named explicitly:
   not break the check: the rule is dropped or corrected, a line
   `[language] configuration: …` goes to `error_log()`, and the check continues
   fail-open. `bin/spam-doctor` reports the same warnings before traffic.
+
+## Honeypot, traps and autofill (2.5.0)
+
+A hidden text input named `website` is a well-known browser autofill target: on
+a default configuration the browser or a password manager filled the hidden
+honeypot fields with the visitor's e-mail, and the submission was rejected as
+100-point spam (level2.ru, 2026-12-19). Three layers now prevent that:
+
+- **Dynamic honeypot on the shared secret.** `Honeypot::secret()` reads
+  `behavioral.honeypot.secret` and falls back to `time_trap.secret` (the same
+  fallback `JsChallenge` uses). A site that already signs time-trap tokens gets
+  the rotating `_hp_<12 hex>` field rendered by `FormProtector::fields()` and the
+  `dynamic_honeypot` check registered by `SpamChecker::defaultChecks()` without
+  extra configuration. The static list is rendered only when dynamic mode is off
+  (`behavioral.honeypot.dynamic = false`, or no secret at all).
+- **Server-only traps.** `website` is no longer in the rendered default
+  `honeypot.fields` (`['_fs_hp']`); it lives in `honeypot.traps` (`['website']`)
+  — checked as hard spam when posted, never rendered. In static mode
+  `FormProtector` renders `behavioral.honeypot.static` when set, otherwise
+  `honeypot.fields`.
+- **Autofill echo guard.** `honeypot.autofill_guard` (default `true`): when a
+  filled honeypot value equals the value of a non-honeypot field (ignoring case
+  and surrounding space, at least 3 characters), the fill is treated as
+  autofill, not abuse: `honeypot` and `dynamic_honeypot` return HAM with reason
+  `honeypot value duplicates field "email" (autofill ignored)` and evidence
+  `autofill_ignored` / `autofill_field`. A unique bot value is still hard spam;
+  set the guard to `false` for the blind behaviour.
+- The rendered inputs carry autofill opt-out attributes: `autocomplete="off"`,
+  `autocapitalize="off"`, `spellcheck="false"`, `data-lpignore="true"`,
+  `data-1p-ignore="true"`, `data-bwignore="true"`, `data-form-type="other"`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `honeypot.enabled` | `true` | run the static/trap check |
+| `honeypot.fields` | `['_fs_hp']` | rendered in static mode and checked |
+| `honeypot.traps` | `['website']` | checked only; legacy bot traps, never rendered |
+| `honeypot.score` | `100` | hard spam score of a filled honeypot |
+| `honeypot.autofill_guard` | `true` | ignore a honeypot value duplicating a real field's value |
+| `behavioral.honeypot.dynamic` | `true` | rotating `_hp_<12 hex>` names when a secret is available |
+| `behavioral.honeypot.secret` | `''` | own secret (≥16 chars); falls back to `time_trap.secret` |
+| `behavioral.honeypot.missing_score` | `10` | dynamic mode: neither expected field posted |
+| `behavioral.honeypot.static` | unset | static-mode list; overrides `honeypot.fields` for rendering and checking |
+
+For a static `index.html` (no PHP-rendered fields) keep
+`behavioral.honeypot.dynamic = false`, use a neutral hidden field name — avoid
+`website` — and rely on the autofill guard for the rest.
 
 ## Registry of rejected forms (2.2)
 

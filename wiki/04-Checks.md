@@ -55,8 +55,8 @@ modules and defaults, where the reference deployments may use a different value 
 
 | Layer | Check | Default | Score or effect |
 |---|---|---|---|
-| Behaviour | `honeypot` | on | filled hidden field → spam 100 |
-| Behaviour | `dynamic_honeypot` | on when a ≥16-character secret is set | filled → spam 100; neither expected field posted → 10 |
+| Behaviour | `honeypot` | on | filled hidden/trap field → spam 100; a value duplicating a real field is ignored (2.5 autofill guard) |
+| Behaviour | `dynamic_honeypot` | on when a ≥16-character secret is set (falls back to `time_trap.secret`) | filled → spam 100 (autofill duplicate ignored); neither expected field posted → 10 |
 | Behaviour | `time_trap` | off (needs a rendered secret) | too fast or forged → spam 80; missing/expired → 30 |
 | Behaviour | `js_challenge` | off | missing or invalid answer → 15, never hard |
 | Identity | `user_agent` | on | empty UA → 40; tool/marker UA → spam 100 |
@@ -84,8 +84,8 @@ there is no DKIM check in `defaultChecks()` (`README.md`, Check modules and defa
 
 | Check | Signal | Chief false positive |
 |---|---|---|
-| `honeypot` | any value in a CSS-hidden field | password managers occasionally fill hidden fields |
-| `dynamic_honeypot` | value in an hourly HMAC-derived field; the current and previous hour are accepted | clients that strip hidden inputs before posting |
+| `honeypot` | any value in a CSS-hidden field or legacy trap (`website`), unless the value duplicates a real field's value | password managers fill hidden fields with the e-mail: the autofill guard ignores a duplicate value, and the dynamic field replaces the static names (2.5) |
+| `dynamic_honeypot` | value in an hourly HMAC-derived field; the current and previous hour are accepted; an autofill duplicate is ignored | clients that strip hidden inputs before posting |
 | `time_trap` | age of a signed token against `min_seconds` (2) and `max_seconds` (604800) | pages cached for longer than `max_seconds` |
 | `user_agent` | case-insensitive markers for HTTP libraries, headless browsers, scanners | a legitimate `curl` integration |
 | `rate_limit` | per-IP counter in durable storage | shared corporate NAT and legitimate retries |

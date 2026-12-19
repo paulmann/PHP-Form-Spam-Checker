@@ -26,8 +26,9 @@ return [
 The array above is quoted from `docs/INTEGRATION.md`, section 1; the same pattern appears in
 `config/spam-checker.example.php`. Secrets must be at least 16 characters and the time trap
 recommends 32 or more random characters; a short secret is a configuration error that fails open
-(`SECURITY.md`, Time-trap and challenge tokens). The dynamic honeypot registers itself only when a
-secret is configured, so the one `SPAM_CHECKER_SECRET` in the example serves both features.
+(`SECURITY.md`, Time-trap and challenge tokens). The dynamic honeypot uses `behavioral.honeypot.secret`
+and, when it is empty, the shared `time_trap.secret` (2.5), so the one `SPAM_CHECKER_SECRET` in the
+example serves both features.
 
 ## 2. Verify the submission
 
@@ -71,8 +72,10 @@ keep `FormProtector::fields()` **inside** the `<form>` element (`docs/INTEGRATIO
 
 `fields()` renders, in this order (`docs/MIGRATION-1-to-2.md`, `FormProtector::fields()` changed):
 
-1. the honeypot — a dynamic HMAC-derived name when `behavioral.honeypot.dynamic` is on and a
-   secret of at least 16 characters exists, otherwise the 1.x static `honeypot.fields` list;
+1. the honeypot — one dynamic HMAC-derived field (`_hp_<12 hex>`) when `behavioral.honeypot.dynamic`
+   is on and a secret exists (`behavioral.honeypot.secret`, falling back to `time_trap.secret` since
+   2.5), otherwise the static list `behavioral.honeypot.static` or `honeypot.fields` (the server-only
+   traps `honeypot.traps` are checked but never rendered);
 2. the signed time-trap token when `time_trap.enabled`;
 3. the JS challenge fields and inline script when `behavioral.js_challenge.enabled`.
 

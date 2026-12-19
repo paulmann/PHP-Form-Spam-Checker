@@ -1,4 +1,4 @@
-# PHP Form Spam Checker 2.4.0
+# PHP Form Spam Checker 2.5.0
 
 > **Lesen auf:** [English](README.md) · [Русский](README.ru.md) · [Español](README.es.md) · Deutsch · [中文](README.zh.md) · [हिन्दी](README.hi.md)
 
@@ -18,8 +18,8 @@ Belege: welche Prüfungen ausgelöst haben, mit welchen Punktwerten und warum.
 
 [**Wiki**](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) · [**Dokumentation**](https://github.com/paulmann/PHP-Form-Spam-Checker/tree/main/docs) · [**Veröffentlichungen**](https://github.com/paulmann/PHP-Form-Spam-Checker/releases) · [**Änderungsprotokoll**](CHANGELOG.md) · [**Probleme**](https://github.com/paulmann/PHP-Form-Spam-Checker/issues) · [**Sicherheit**](SECURITY.md) · [**Für Agenten**](AGENTS.md) · [**Russische Version**](README.ru.md)
 
-> **Dokumentationsstatus.** Die Zahlen in dieser README wurden am 2026-12-16 aus
-> dem Repository-Baum gemessen (Version 2.4.0); der Befehl, der jede Zahl erzeugt
+> **Dokumentationsstatus.** Die Zahlen in dieser README wurden am 2026-12-19 aus
+> dem Repository-Baum gemessen (Version 2.5.0); der Befehl, der jede Zahl erzeugt
 > hat, steht daneben. Ausführliche Leitfäden liegen im
 > [Wiki](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) und in `docs/`;
 > der nicht-interaktive Vertrag für Agenten ist [`AGENTS.md`](AGENTS.md).
@@ -28,6 +28,7 @@ Belege: welche Prüfungen ausgelöst haben, mit welchen Punktwerten und warum.
 
 ## Inhalt
 
+- [Was sich in 2.5.0 geändert hat](#was-sich-in-250-geändert-hat)
 - [Was sich in 2.4.0 geändert hat](#was-sich-in-240-geändert-hat)
 - [Was sich in 2.3.0 geändert hat](#was-sich-in-230-geändert-hat)
 - [Was sich in 2.2.0 geändert hat](#was-sich-in-220-geändert-hat)
@@ -57,6 +58,35 @@ Belege: welche Prüfungen ausgelöst haben, mit welchen Punktwerten und warum.
 - [Lizenz](#lizenz)
 
 ---
+
+## Was sich in 2.5.0 geändert hat
+
+2.5 behebt ein False Positive, das echte Registrierungen ablehnte: Browser und
+Passwort-Manager füllten die versteckten Honeypot-Felder mit der E-Mail-Adresse
+des Besuchers (level2.ru, 19.12.2026).
+
+- **Dynamischer Honeypot über das gemeinsame Secret.** `Honeypot::secret()`
+  fällt auf `time_trap.secret` zurück (dokumentiert seit 2.0, im Code aber —
+  anders als bei `JsChallenge` — nie umgesetzt). Eine Site, die Time-Trap-Token
+  signiert, bekommt jetzt standardmäßig das rotierende Feld `_hp_<12 hex>` und
+  die aktive Prüfung `dynamic_honeypot`; die statische Liste wird nur bei
+  deaktiviertem dynamischem Modus oder ohne Secret gerendert.
+- **Fallen werden nicht mehr gerendert.** `website` verließ die standardmäßig
+  gerenderten `honeypot.fields` (`['_fs_hp']`) und wanderte in die neue
+  reine Server-Liste `honeypot.traps` (`['website']`): Wer sie postet, erhält
+  weiterhin harten Spam, aber kein Formular rendert diesen Autofill-Magneten
+  noch. Im statischen Modus rendert `FormProtector` `behavioral.honeypot.static`
+  (oder `honeypot.fields`) — passend zur Prüfung.
+- **Autofill-Echo-Schutz.** `honeypot.autofill_guard` (Standard `true`)
+  ignoriert einen gefüllten Honeypot, dessen Wert einen echten Feldwert
+  dupliziert (die autofilled E-Mail, Groß-/Kleinschreibung egal, ab 3 Zeichen):
+  Grund `honeypot value duplicates field "email" (autofill ignored)`. `false`
+  stellt das blinde Urteil wieder her.
+- **Markup.** Honeypot-Inputs tragen Autofill-Opt-outs (`data-lpignore`,
+  `data-1p-ignore`, `data-bwignore`, `data-form-type="other"`,
+  `autocapitalize="off"`, `spellcheck="false"`).
+
+Siehe [docs/CHECKS.md](docs/CHECKS.md) und [CHANGELOG.md](CHANGELOG.md).
 
 ## Was sich in 2.4.0 geändert hat
 
@@ -237,8 +267,8 @@ Alle Punktwerte liegen bei 0–100; `spam` ist ein harter Befund, der die Summe 
 
 | Schicht | Prüfung | Standard | Punkte / Wirkung |
 |---|---|---|---|
-| Verhalten | `honeypot` | an | ausgefülltes verstecktes Feld → **Spam** 100 |
-| Verhalten | `dynamic_honeypot` | an, wenn ein Geheimnis mit ≥16 Zeichen gesetzt ist | ausgefüllt → **Spam** 100; keines der erwarteten Felder gesendet → 10 |
+| Verhalten | `honeypot` | an | ausgefülltes verstecktes/Fallen-Feld → **Spam** 100; ein Wert, der ein echtes Feld dupliziert, wird ignoriert (Autofill-Schutz 2.5) |
+| Verhalten | `dynamic_honeypot` | an, wenn ein Geheimnis mit ≥16 Zeichen gesetzt ist (Fallback `time_trap.secret`) | ausgefüllt → **Spam** 100 (Autofill-Duplikat ignoriert); keines der erwarteten Felder gesendet → 10 |
 | Verhalten | `time_trap` | aus (braucht ein gerendertes Geheimnis) | zu schnell / gefälscht → Spam 80; fehlend / abgelaufen → 30 |
 | Verhalten | `js_challenge` | aus | Antwort fehlt/ungültig → 15 (nie hart) |
 | Identität | `user_agent` | an | leerer UA → 40; Werkzeug-/Marker-UA → **Spam** 100 |
@@ -263,16 +293,16 @@ der Pipeline — siehe [docs/CHECKS.md](docs/CHECKS.md#dkim).
 
 ## In Zahlen
 
-Gemessen aus dem Repository-Baum am 2026-12-16 beim Commit `73fa0c5`; zu jeder
+Gemessen aus dem Repository-Baum am 2026-12-19 beim Commit `d57453a`; zu jeder
 Zahl steht der Befehl, der sie erzeugt hat.
 
 | Fläche | Anzahl | Gemessen aus |
 |---|---|---|
-| PHP-Quelldateien / Zeilen | 102 / 15,214 | `find src -name '*.php'` und `wc -l` über `src/` |
+| PHP-Quelldateien / Zeilen | 102 / 15,386 | `find src -name '*.php'` und `wc -l` über `src/` |
 | Prüfungen in der Pipeline | 20 | Dateien in `src/Check/` ohne `SpamCheckInterface.php` |
 | WAF-Regeln | 9 | Dateien in `src/Waf/Rules/` |
-| Testmethoden | 693 | `public function test`-Deklarationen unter `tests/` |
-| Testsuite | 697 Tests / 2,893 Assertions | `php vendor/bin/phpunit` am 2026-12-16 (PHPUnit 13.4.5) |
+| Testmethoden | 704 | `public function test`-Deklarationen unter `tests/` |
+| Testsuite | 708 Tests / 2,952 Assertions | `php vendor/bin/phpunit` am 2026-12-19 (PHPUnit 13.4.5) |
 | Englische Dokumentationsseiten | 7 | `docs/*.md` ohne `*.ru.md` |
 | Composer-Abhängigkeiten zur Laufzeit | 0 | `require` in `composer.json` (nur PHP-Erweiterungen) |
 | Unterstütztes PHP | 8.5+ | `require.php` in `composer.json`; CI-Matrix `8.5.12` und `8.5` |
@@ -547,7 +577,11 @@ den Rechner. Lauffähige Demo: [examples/bayes-train.php](examples/bayes-train.p
 - **Dynamischer Honeypot** — der Feldname ist
   `_hp_ + substr(hmac_sha256(secret, "formId|hourBucket"), 0, 12)`; die aktuelle
   und die vorige Stunde werden akzeptiert. Ein ausgefülltes Feld ist harter Spam;
-  eine Einsendung ohne eines der beiden Felder ist verdächtig.
+  eine Einsendung ohne eines der beiden Felder ist verdächtig. Das Secret fällt
+  auf `time_trap.secret` zurück, sodass eine Site mit signierten Time-Trap-Token
+  das rotierende Feld standardmäßig erhält (2.5); ein Honeypot-Wert, der ein
+  echtes Feld dupliziert, gilt als Autofill und wird ignoriert
+  (`honeypot.autofill_guard`).
 - **JS-Challenge** — ein signiertes Token + Inline-Skript berechnet eine kleine
   Aufgabe; ein Bot, der kein JavaScript ausführt, sendet eine leere Antwort und ist
   verdächtig, nie harter Spam. Das Skript ist CSP-Hash-freundlich:

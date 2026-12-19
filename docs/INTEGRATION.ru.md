@@ -178,7 +178,7 @@ guard её всё равно защищает — выключите прове�
 | Работает на статической странице | Нужны поля из PHP — выключить |
 |---|---|
 | WAF (`integrations/guard.php` запускает его первым) | `time_trap` (`time_trap.enabled = false`) |
-| фиксированный скрытый honeypot (`honeypot.fields => ['website']`) | динамический honeypot (`behavioral.honeypot.dynamic = false`) |
+| фиксированный скрытый honeypot с нейтральным именем (`honeypot.fields => ['_fs_contact_hp']`) | динамический honeypot (`behavioral.honeypot.dynamic = false`) |
 | `rate_limit`, `length`, `repetition`, `keywords`, `links`, `email` | `js_challenge` (`behavioral.js_challenge.enabled = false`) |
 | `language` с правилами по полям (2.4) | |
 | `autoban`, `fail2ban`, реестр отклонённых заявок | |
@@ -191,7 +191,10 @@ guard её всё равно защищает — выключите прове�
   пользователя: перечислите их в `fields.exclude`; поле, мешающее только одной
   проверке (например `page_url` для `links`), можно убрать из неё одной через
   `links.exclude` (2.4). Проверки безопасности сканируют все поля, кроме
-  глобально исключённых.
+  глобально исключённых. Не называйте статический honeypot `website` — браузеры
+  его автозаполняют; в примере нейтральное `_fs_contact_hp`, а
+  `honeypot.autofill_guard` (2.5.0) игнорирует значение honeypot, повторяющее
+  значение реального поля.
 - **Псевдонимы.** Конфиг, названный не по хосту, находится через `site` /
   `aliases` (2.4).
 

@@ -49,11 +49,24 @@ check that throws is recorded as `error` and the pipeline continues.
 ### honeypot
 
 A field hidden with CSS. A human never sees or fills it; a bot walking the DOM
-does. Any non-empty value is a hard spam verdict.
+does. Any non-empty value is a hard spam verdict, checked over
+`honeypot.fields` (default `['_fs_hp']`) plus the server-only traps
+`honeypot.traps` (default `['website']`: bots that still post the legacy name
+are caught, but FormProtector never renders it).
 
-- **False positives:** password managers occasionally fill hidden fields. Keep
-  the honeypot name unremarkable (`website`) and use `autocomplete="off"`.
-- **Config:** `honeypot.fields`, `honeypot.score` (100).
+- **False positives:** browsers and password managers fill hidden text inputs
+  regardless of `autocomplete="off"` — a field named `website` is the classic
+  autofill magnet (level2.ru, 2026-12-19: the entered e-mail landed in `website`
+  and `_fs_hp` and scored 100). Two defences: `honeypot.autofill_guard`
+  (default `true`) ignores a honeypot value that duplicates a non-honeypot
+  field's value (case-insensitive, ≥ 3 characters) with reason
+  `honeypot value duplicates field "email" (autofill ignored)`, and the
+  rendered inputs carry `data-lpignore`, `data-1p-ignore`, `data-bwignore`,
+  `data-form-type="other"`, `autocapitalize="off"`, `spellcheck="false"`.
+  Prefer the dynamic honeypot (below): it renders an opaque rotating name
+  instead of any static list.
+- **Config:** `honeypot.fields`, `honeypot.traps`, `honeypot.score` (100),
+  `honeypot.autofill_guard` (true).
 
 ### dynamic_honeypot
 
@@ -70,13 +83,22 @@ verdict. A submission that posts **neither** expected field is suspicious
 (`behavioral.honeypot.missing_score`, default 10): a browser always posts the
 rendered form, a blind bot posts only its own fields.
 
-- Dynamic mode is on by default (`behavioral.honeypot.dynamic = true`) but the
-  check is registered only when a ≥ 16-character secret is configured
-  (`behavioral.honeypot.secret`, falling back to `time_trap.secret`).
+- Dynamic mode is on by default (`behavioral.honeypot.dynamic = true`) and the
+  check is registered when the effective secret is non-empty:
+  `behavioral.honeypot.secret`, falling back to the shared `time_trap.secret`
+  (implemented in 2.5.0, as documented since 2.0). A site that only configured
+  `time_trap.secret` therefore gets the rotating `_hp_<12 hex>` field rendered
+  and the check active; the static list is rendered only when dynamic mode is
+  off or no secret exists at all.
+- A filled field whose value duplicates a non-honeypot field's value is an
+  autofill echo, not spam: `honeypot.autofill_guard` (default `true`) returns
+  HAM with reason `honeypot value duplicates field "email" (autofill ignored)`
+  and evidence `autofill_field`.
 - With `dynamic = false` the static list is checked instead
   (`behavioral.honeypot.static`, falling back to 1.x `honeypot.fields`): a
-  filled field is hard spam, a missing one is not suspicious — static names are
-  public knowledge.
+  filled field is hard spam (unless it is an autofill echo), a missing one is
+  not suspicious — static names are public knowledge. The legacy traps
+  `honeypot.traps` are checked in dynamic mode too.
 - A short secret is a configuration `error` (fail open).
 - **False positives:** clients that strip all hidden inputs before posting.
   Keep `missing_score` low; never post-process forms in a way that drops fields.

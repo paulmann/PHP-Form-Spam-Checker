@@ -185,7 +185,7 @@ off and choose the response deliberately:
 | Works on a static page | Needs PHP-rendered fields — keep off |
 |---|---|
 | WAF (`integrations/guard.php` runs it first) | `time_trap` (`time_trap.enabled = false`) |
-| fixed hidden honeypot (`honeypot.fields => ['website']`) | dynamic honeypot (`behavioral.honeypot.dynamic = false`) |
+| fixed hidden honeypot with a neutral name (`honeypot.fields => ['_fs_contact_hp']`) | dynamic honeypot (`behavioral.honeypot.dynamic = false`) |
 | `rate_limit`, `length`, `repetition`, `keywords`, `links`, `email` | `js_challenge` (`behavioral.js_challenge.enabled = false`) |
 | per-field `language` rules (2.4) | |
 | `autoban`, `fail2ban`, the rejected registry | |
@@ -198,7 +198,10 @@ off and choose the response deliberately:
   not user text: list them in `fields.exclude`; a field that is only noise for
   one check (for example `page_url` for `links`) can be dropped from that check
   alone with `links.exclude` (2.4). Security checks still scan every field that
-  is not globally excluded.
+  is not globally excluded. Avoid the field name `website` for a static
+  honeypot — browsers autofill it; the default is the neutral `_fs_contact_hp`
+  in the example, and `honeypot.autofill_guard` (2.5.0) ignores a honeypot value
+  that duplicates a real field's value.
 - **Aliases.** A config file that is not named after the host is found through
   `site` / `aliases` (2.4).
 

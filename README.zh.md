@@ -1,4 +1,4 @@
-# PHP Form Spam Checker 2.4.0
+# PHP Form Spam Checker 2.5.0
 
 > **阅读语言：** [English](README.md) · [Русский](README.ru.md) · [Español](README.es.md) · [Deutsch](README.de.md) · 中文 · [हिन्दी](README.hi.md)
 
@@ -17,8 +17,8 @@
 
 [**Wiki**](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) · [**文档**](https://github.com/paulmann/PHP-Form-Spam-Checker/tree/main/docs) · [**发布**](https://github.com/paulmann/PHP-Form-Spam-Checker/releases) · [**更新日志**](CHANGELOG.md) · [**问题**](https://github.com/paulmann/PHP-Form-Spam-Checker/issues) · [**安全**](SECURITY.md) · [**面向 Agent**](AGENTS.md) · [**俄语版**](README.ru.md)
 
-> **文档状态。** 本 README 中的统计数字取自 2026-12-16 的仓库树
-> （版本 2.4.0）；每个数字旁边都注明了生成它的命令。长篇指南位于
+> **文档状态。** 本 README 中的统计数字取自 2026-12-19 的仓库树
+> （版本 2.5.0）；每个数字旁边都注明了生成它的命令。长篇指南位于
 > [Wiki](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) 和 `docs/`；
 > 面向 Agent 的非交互式契约见 [`AGENTS.md`](AGENTS.md)。
 
@@ -26,6 +26,7 @@
 
 ## 目录
 
+- [2.5.0 有哪些变化](#250-有哪些变化)
 - [2.4.0 有哪些变化](#240-有哪些变化)
 - [2.3.0 有哪些变化](#230-有哪些变化)
 - [2.2.0 有哪些变化](#220-有哪些变化)
@@ -55,6 +56,31 @@
 - [许可证](#许可证)
 
 ---
+
+## 2.5.0 有哪些变化
+
+2.5 修复了一个会误拒真实注册的误报：浏览器和密码管理器把访客的邮箱自动填入
+隐藏的 honeypot 字段（level2.ru，2026-12-19）。
+
+- **基于共享密钥的动态 honeypot。** `Honeypot::secret()` 在
+  `behavioral.honeypot.secret` 为空时回退到 `time_trap.secret`（该回退自 2.0
+  起写在文档里，但与 `JsChallenge` 不同，代码从未实现）。签署 time trap 令牌的
+  站点现在默认渲染按小时轮换的 `_hp_<12 hex>` 字段并启用 `dynamic_honeypot`
+  检查；只有关闭动态模式或完全没有密钥时才渲染静态列表。
+- **陷阱字段不再渲染。** `website` 已从默认渲染的 `honeypot.fields`
+  （`['_fs_hp']`）移入新的仅服务端列表 `honeypot.traps`（`['website']`）：提交
+  它的机器人仍会得到硬性垃圾判定，但表单不再渲染这个最招自动填充的字段名。
+  静态模式下 `FormProtector` 渲染 `behavioral.honeypot.static`（或
+  `honeypot.fields`），与检查使用的列表一致。
+- **自动填充回声保护。** `honeypot.autofill_guard`（默认 `true`）忽略值只是
+  重复某个真实字段值的已填 honeypot（被自动填入的邮箱，忽略大小写，至少 3 个
+  字符）：原因为 `honeypot value duplicates field "email" (autofill ignored)`；
+  设为 `false` 可恢复盲判。
+- **标记。** honeypot 输入框带有阻止自动填充的属性（`data-lpignore`、
+  `data-1p-ignore`、`data-bwignore`、`data-form-type="other"`、
+  `autocapitalize="off"`、`spellcheck="false"`）。
+
+参见 [docs/CHECKS.md](docs/CHECKS.md) 和 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 2.4.0 有哪些变化
 
@@ -216,8 +242,8 @@ flowchart TD
 
 | 层 | 检查 | 默认值 | 分数 / 效果 |
 |---|---|---|---|
-| 行为 | `honeypot` | 开启 | 隐藏字段被填写 → **spam** 100 |
-| 行为 | `dynamic_honeypot` | 设置 ≥16 字符密钥时开启 | 被填写 → **spam** 100；两个预期字段都未提交 → 10 |
+| 行为 | `honeypot` | 开启 | 隐藏/陷阱字段被填写 → **spam** 100；与真实字段重复的值被忽略（2.5 自动填充保护） |
+| 行为 | `dynamic_honeypot` | 设置 ≥16 字符密钥时开启（回退到 `time_trap.secret`） | 被填写 → **spam** 100（自动填充重复值忽略）；两个预期字段都未提交 → 10 |
 | 行为 | `time_trap` | 关闭（需要渲染密钥） | 过快 / 伪造 → spam 80；缺失 / 过期 → 30 |
 | 行为 | `js_challenge` | 关闭 | 答案缺失/无效 → 15（绝不硬性判定） |
 | 身份 | `user_agent` | 开启 | UA 为空 → 40；工具/标记 UA → **spam** 100 |
@@ -241,15 +267,15 @@ flowchart TD
 
 ## 数字一览
 
-数字取自 2026-12-16、提交 `73fa0c5` 的仓库树；每项数字都注明了生成它的命令。
+数字取自 2026-12-19、提交 `d57453a` 的仓库树；每项数字都注明了生成它的命令。
 
 | 维度 | 数量 | 统计来源 |
 |---|---|---|
-| PHP 源文件 / 行数 | 102 / 15,214 | `find src -name '*.php'` 以及 `src/` 上的 `wc -l` |
+| PHP 源文件 / 行数 | 102 / 15,386 | `find src -name '*.php'` 以及 `src/` 上的 `wc -l` |
 | 流水线检查 | 20 | `src/Check/` 下的文件数减去 `SpamCheckInterface.php` |
 | WAF 规则 | 9 | `src/Waf/Rules/` 下的文件数 |
-| 测试方法 | 693 | `tests/` 下 `public function test` 声明数 |
-| 测试套件 | 697 个测试 / 2,893 条断言 | 2026-12-16 运行 `php vendor/bin/phpunit`（PHPUnit 13.4.5） |
+| 测试方法 | 704 | `tests/` 下 `public function test` 声明数 |
+| 测试套件 | 708 个测试 / 2,952 条断言 | 2026-12-19 运行 `php vendor/bin/phpunit`（PHPUnit 13.4.5） |
 | 英文文档页 | 7 | `docs/*.md`，不含 `*.ru.md` |
 | 运行时 Composer 依赖 | 0 | `composer.json` 中的 `require`（仅 PHP 扩展） |
 | 支持的 PHP | 8.5+ | `composer.json` 的 `require.php`；CI 矩阵 `8.5.12` 和 `8.5` |
@@ -518,7 +544,9 @@ php bin/spam-train --config=/etc/spam.php --reset
 - **动态蜜罐**——字段名为
   `_hp_ + substr(hmac_sha256(secret, "formId|hourBucket"), 0, 12)`；
   当前小时和上一小时都会被接受。字段被填写即为硬性垃圾；两个字段都未提交的
-  提交会被判为可疑。
+  提交会被判为可疑。密钥回退到 `time_trap.secret`，因此签署 time trap 令牌的站点
+  默认获得轮换字段（2.5）；honeypot 值若与真实字段重复，视为自动填充并被忽略
+  （`honeypot.autofill_guard`）。
 - **JS 挑战**——签名令牌 + 内联脚本会计算一个小挑战；不执行 JavaScript 的
   机器人会提交空答案，因此被判为可疑，绝不会是硬性垃圾。脚本对 CSP 哈希友好：
   `JsChallenge::inlineScriptHash($formId)` → `sha256-…`。

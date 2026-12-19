@@ -156,6 +156,38 @@ and the security checks (`xss`, `sql_injection`) scan every non-excluded field. 
 hidden `page_url` from the link check only with `'links' => ['exclude' => ['page_url']]`
 (`docs/CONFIG.md`, Field selection for text checks).
 
+## Honeypot and autofill (2.5)
+
+Browsers and password managers fill hidden text inputs regardless of `autocomplete="off"`: on a
+default configuration the entered e-mail landed in `website` and `_fs_hp` and scored 100 (level2.ru,
+2026-12-19). The honeypot now works in three layers (`docs/CONFIG.md`, Honeypot, traps and
+autofill; `docs/CHECKS.md`, honeypot):
+
+```php
+'honeypot' => [
+    'enabled' => true,
+    'fields' => ['_fs_hp'],          // rendered in static mode and always checked
+    'traps' => ['website'],          // legacy server-only trap: checked, never rendered
+    'score' => 100,
+    'autofill_guard' => true,        // ignore a value that duplicates a real field's value
+],
+'behavioral' => ['honeypot' => [
+    'dynamic' => true,               // rotating _hp_<12 hex> when a secret exists
+    'secret' => '',                  // own secret >= 16 chars; falls back to time_trap.secret (2.5)
+]],
+```
+
+- `Honeypot::secret()` falls back to `time_trap.secret`, so a site that signs time-trap tokens
+  renders only the dynamic field and gets `dynamic_honeypot` registered by default.
+- `website` moved from the rendered `honeypot.fields` (now `['_fs_hp']`) to `honeypot.traps`:
+  bots that post the legacy names are still caught, but the form no longer renders them.
+- `honeypot.autofill_guard` ignores a filled honeypot whose value duplicates a non-honeypot field's
+  value (case-insensitive, ≥ 3 characters): reason `honeypot value duplicates field "email"
+  (autofill ignored)`, evidence `autofill_ignored` / `autofill_field`. Set `false` for the blind
+  verdict.
+- The rendered inputs carry `data-lpignore`, `data-1p-ignore`, `data-bwignore`,
+  `data-form-type="other"`, `autocapitalize="off"`, `spellcheck="false"`.
+
 ## Language rules per field (2.4)
 
 With `language.enabled = true`, `language.fields` is either the legacy list (global

@@ -8,11 +8,16 @@ and why (`README.md`, opening paragraph).
 
 ![PHP Form Spam Checker](https://github.com/paulmann/PHP-Form-Spam-Checker/raw/main/assets/social-preview.png)
 
-The current release is **2.4.0** (2026-12-16, `CHANGELOG.md`, section `[2.4.0]`): per-field language
-rules, host aliases and `bin/spam-doctor`. Version 2.3 (2026-12-11, section `[2.3.0]`) turned an
-oversized body into a reject; 2.2 added the registry of rejected forms; 2.1 added the firewall
-bridge and deployment hardening:
+The current release is **2.5.0** (2026-12-19, `CHANGELOG.md`, section `[2.5.0]`): honeypot autofill
+false positives fixed. Version 2.4 (2026-12-16, section `[2.4.0]`) added per-field language rules,
+host aliases and `bin/spam-doctor`; 2.3 turned an oversized body into a reject; 2.2 added the
+registry of rejected forms; 2.1 added the firewall bridge and deployment hardening:
 
+- **Autofill-safe honeypot** (2.5.0) — `Honeypot::secret()` falls back to `time_trap.secret`, so a
+  site that signs time-trap tokens renders the rotating `_hp_<12 hex>` field and runs
+  `dynamic_honeypot` by default; `website` moved from the rendered `honeypot.fields` to the
+  server-only `honeypot.traps`; `honeypot.autofill_guard` ignores a honeypot value that duplicates a
+  real field's value (the autofilled e-mail); inputs carry autofill opt-out attributes.
 - **Per-field language rules and field selection** (2.4.0) — `language.fields` accepts a map
   `field => rules` (each field, free text included, has its own `require_cyrillic`, `min_letters`,
   `missing_score`, optional `min_cyrillic_ratio`); `language.exclude` and

@@ -1,4 +1,4 @@
-# PHP Form Spam Checker 2.4.0
+# PHP Form Spam Checker 2.5.0
 
 > **Leer en:** [English](README.md) · [Русский](README.ru.md) · Español · [Deutsch](README.de.md) · [中文](README.zh.md) · [हिन्दी](README.hi.md)
 
@@ -19,7 +19,7 @@ comprobaciones se activaron, con qué puntuaciones y por qué.
 [**Wiki**](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) · [**Documentación**](https://github.com/paulmann/PHP-Form-Spam-Checker/tree/main/docs) · [**Versiones**](https://github.com/paulmann/PHP-Form-Spam-Checker/releases) · [**Registro de cambios**](CHANGELOG.md) · [**Incidencias**](https://github.com/paulmann/PHP-Form-Spam-Checker/issues) · [**Seguridad**](SECURITY.md) · [**Para agentes**](AGENTS.md) · [**Versión en ruso**](README.ru.md)
 
 > **Estado de la documentación.** Las cifras de este README se midieron a partir del
-> árbol del repositorio el 2026-12-16 (versión 2.4.0); el comando que produjo cada
+> árbol del repositorio el 2026-12-19 (versión 2.5.0); el comando que produjo cada
 > cifra se indica junto a ella. Las guías extensas están en la
 > [Wiki](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) y en `docs/`;
 > el contrato no interactivo para agentes es [`AGENTS.md`](AGENTS.md).
@@ -28,6 +28,7 @@ comprobaciones se activaron, con qué puntuaciones y por qué.
 
 ## Contenido
 
+- [Novedades de 2.5.0](#novedades-de-250)
 - [Novedades de 2.4.0](#novedades-de-240)
 - [Novedades de 2.3.0](#novedades-de-230)
 - [Novedades de 2.2.0](#novedades-de-220)
@@ -57,6 +58,35 @@ comprobaciones se activaron, con qué puntuaciones y por qué.
 - [Licencia](#licencia)
 
 ---
+
+## Novedades de 2.5.0
+
+La 2.5 corrige un falso positivo que rechazaba registros reales: el navegador y
+los gestores de contraseñas rellenaban los campos honeypot ocultos con el
+correo del visitante (level2.ru, 19.12.2026).
+
+- **Honeypot dinámico con el secreto compartido.** `Honeypot::secret()` recurre
+  a `time_trap.secret` (documentado desde 2.0 pero nunca implementado, a
+  diferencia de `JsChallenge`). Un sitio que firma tokens de time trap recibe
+  ahora por defecto el campo rotatorio `_hp_<12 hex>` y la comprobación
+  `dynamic_honeypot` activa; la lista estática solo se renderiza con el modo
+  dinámico apagado o sin secreto.
+- **Las trampas no se renderizan.** `website` salió de los `honeypot.fields`
+  renderizados por defecto (`['_fs_hp']`) y pasó a la nueva lista solo-servidor
+  `honeypot.traps` (`['website']`): quien lo envía sigue recibiendo spam firme,
+  pero ningún formulario vuelve a renderizar ese nombre imán de autocompletado.
+  En modo estático `FormProtector` renderiza `behavioral.honeypot.static` (o
+  `honeypot.fields`), igual que comprueba la verificación.
+- **Protección frente al eco de autocompletado.** `honeypot.autofill_guard`
+  (por defecto `true`) ignora un honeypot relleno cuyo valor duplica el de un
+  campo real (el correo autocompletado, sin distinguir mayúsculas, ≥ 3
+  caracteres): motivo `honeypot value duplicates field "email" (autofill
+  ignored)`. `false` restaura el veredicto ciego.
+- **Marcado.** Los inputs honeypot llevan atributos anti-autocompletado
+  (`data-lpignore`, `data-1p-ignore`, `data-bwignore`, `data-form-type="other"`,
+  `autocapitalize="off"`, `spellcheck="false"`).
+
+Consulta [docs/CHECKS.md](docs/CHECKS.md) y [CHANGELOG.md](CHANGELOG.md).
 
 ## Novedades de 2.4.0
 
@@ -239,8 +269,8 @@ Todas las puntuaciones van de 0 a 100; `spam` es un veredicto firme que ignora e
 
 | Capa | Comprobación | Predeterminado | Puntuación / efecto |
 |---|---|---|---|
-| Comportamiento | `honeypot` | activado | campo oculto rellenado → **spam** 100 |
-| Comportamiento | `dynamic_honeypot` | activado cuando hay un secreto de ≥16 caracteres | rellenado → **spam** 100; no se envía ninguno de los campos esperados → 10 |
+| Comportamiento | `honeypot` | activado | campo oculto/trampa rellenado → **spam** 100; un valor que duplica un campo real se ignora (protección de autocompletado 2.5) |
+| Comportamiento | `dynamic_honeypot` | activado cuando hay un secreto de ≥16 caracteres (respaldo `time_trap.secret`) | rellenado → **spam** 100 (duplicado de autocompletado ignorado); no se envía ninguno de los campos esperados → 10 |
 | Comportamiento | `time_trap` | desactivado (requiere un secreto renderizado) | demasiado rápido / falsificado → spam 80; ausente / caducado → 30 |
 | Comportamiento | `js_challenge` | desactivado | respuesta ausente o no válida → 15 (nunca firme) |
 | Identidad | `user_agent` | activado | UA vacío → 40; UA de herramienta o marcador → **spam** 100 |
@@ -265,16 +295,16 @@ del flujo — consulta [docs/CHECKS.md](docs/CHECKS.md#dkim).
 
 ## En cifras
 
-Medido a partir del árbol del repositorio el 2026-12-16 en el commit `73fa0c5`; cada cifra
+Medido a partir del árbol del repositorio el 2026-12-19 en el commit `d57453a`; cada cifra
 indica el comando que la generó.
 
 | Superficie | Cantidad | Medido con |
 |---|---|---|
-| Archivos / líneas de código PHP | 102 / 15,214 | `find src -name '*.php'` y `wc -l` sobre `src/` |
+| Archivos / líneas de código PHP | 102 / 15,386 | `find src -name '*.php'` y `wc -l` sobre `src/` |
 | Comprobaciones del flujo | 20 | archivos en `src/Check/` menos `SpamCheckInterface.php` |
 | Reglas WAF | 9 | archivos en `src/Waf/Rules/` |
-| Métodos de prueba | 693 | declaraciones `public function test` en `tests/` |
-| Suite de pruebas | 697 pruebas / 2,893 aserciones | `php vendor/bin/phpunit` el 2026-12-16 (PHPUnit 13.4.5) |
+| Métodos de prueba | 704 | declaraciones `public function test` en `tests/` |
+| Suite de pruebas | 708 pruebas / 2,952 aserciones | `php vendor/bin/phpunit` el 2026-12-19 (PHPUnit 13.4.5) |
 | Páginas de documentación en inglés | 7 | `docs/*.md` excluyendo `*.ru.md` |
 | Dependencias de Composer en tiempo de ejecución | 0 | `require` en `composer.json` (solo extensiones PHP) |
 | PHP compatible | 8.5+ | `require.php` en `composer.json`; matriz de CI `8.5.12` y `8.5` |
@@ -551,7 +581,10 @@ Demostración ejecutable: [examples/bayes-train.php](examples/bayes-train.php).
 - **Trampa señuelo dinámica** — el nombre del campo es
   `_hp_ + substr(hmac_sha256(secret, "formId|hourBucket"), 0, 12)`; se aceptan la hora
   actual y la anterior. Un campo rellenado es spam firme; un envío sin ninguno de los
-  dos campos es sospechoso.
+  dos campos es sospechoso. El secreto recurre a `time_trap.secret`, así que un sitio
+  que firma tokens de time trap recibe el campo rotatorio por defecto (2.5); un valor
+  honeypot que duplica el de un campo real es autocompletado y se ignora
+  (`honeypot.autofill_guard`).
 - **Desafío JS** — un token firmado + un script en línea calcula un pequeño desafío;
   un bot que no ejecuta JavaScript envía una respuesta vacía y queda como sospechoso,
   nunca spam firme. El script es compatible con hashes CSP:

@@ -1,4 +1,4 @@
-# PHP Form Spam Checker 2.4.0
+# PHP Form Spam Checker 2.5.0
 
 > **Read in:** English · [Русский](README.ru.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [中文](README.zh.md) · [हिन्दी](README.hi.md)
 
@@ -19,7 +19,7 @@ with which scores, and why.
 [**Wiki**](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) · [**Docs**](https://github.com/paulmann/PHP-Form-Spam-Checker/tree/main/docs) · [**Releases**](https://github.com/paulmann/PHP-Form-Spam-Checker/releases) · [**Changelog**](CHANGELOG.md) · [**Issues**](https://github.com/paulmann/PHP-Form-Spam-Checker/issues) · [**Security**](SECURITY.md) · [**For agents**](AGENTS.md) · [**Русская версия**](README.ru.md)
 
 > **Documentation status.** The counts in this README were measured from the
-> repository tree on 2026-12-16 (version 2.4.0); the command that produced each
+> repository tree on 2026-12-19 (version 2.5.0); the command that produced each
 > figure is named beside it. Long-form guides live in the
 > [Wiki](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) and in `docs/`;
 > the non-interactive contract for agents is [`AGENTS.md`](AGENTS.md).
@@ -28,6 +28,7 @@ with which scores, and why.
 
 ## Contents
 
+- [What changed in 2.5.0](#what-changed-in-250)
 - [What changed in 2.4.0](#what-changed-in-240)
 - [What changed in 2.3.0](#what-changed-in-230)
 - [What changed in 2.2.0](#what-changed-in-220)
@@ -57,6 +58,33 @@ with which scores, and why.
 - [License](#license)
 
 ---
+
+## What changed in 2.5.0
+
+2.5 fixes a false positive that rejected real registrations: browsers and
+password managers autofilled the hidden honeypot fields with the visitor's
+e-mail (level2.ru, 2026-12-19).
+
+- **Dynamic honeypot on the shared secret.** `Honeypot::secret()` falls back to
+  `time_trap.secret` (documented since 2.0, but never implemented in code —
+  unlike `JsChallenge`). A site that signs time-trap tokens now gets the
+  rotating `_hp_<12 hex>` field rendered and the `dynamic_honeypot` check
+  active by default; the static list is rendered only when dynamic mode is off
+  or no secret exists.
+- **Traps are not rendered.** `website` left the default rendered
+  `honeypot.fields` (`['_fs_hp']`) and moved to the new server-only
+  `honeypot.traps` (`['website']`): a bot posting it still gets hard spam, but
+  no form renders that autofill-attracting name again. Static mode renders
+  `behavioral.honeypot.static` (or `honeypot.fields`), matching the check.
+- **Autofill echo guard.** `honeypot.autofill_guard` (default `true`) ignores a
+  filled honeypot whose value duplicates a non-honeypot field's value (the
+  autofilled e-mail, case-insensitive, ≥ 3 characters): reason `honeypot value
+  duplicates field "email" (autofill ignored)`. Set `false` for the blind verdict.
+- **Markup.** Honeypot inputs carry autofill opt-outs (`data-lpignore`,
+  `data-1p-ignore`, `data-bwignore`, `data-form-type="other"`,
+  `autocapitalize="off"`, `spellcheck="false"`).
+
+See [docs/CHECKS.md](docs/CHECKS.md) and [CHANGELOG.md](CHANGELOG.md).
 
 ## What changed in 2.4.0
 
@@ -234,8 +262,8 @@ All scores are 0–100; `spam` is a hard verdict that ignores the total.
 
 | Layer | Check | Default | Score / effect |
 |---|---|---|---|
-| Behaviour | `honeypot` | on | filled hidden field → **spam** 100 |
-| Behaviour | `dynamic_honeypot` | on when a ≥16-char secret is set | filled → **spam** 100; neither expected field posted → 10 |
+| Behaviour | `honeypot` | on | filled hidden/trap field → **spam** 100; a value duplicating a real field is ignored (2.5 autofill guard) |
+| Behaviour | `dynamic_honeypot` | on when a ≥16-char secret is set (falls back to `time_trap.secret`) | filled → **spam** 100 (autofill duplicate ignored); neither expected field posted → 10 |
 | Behaviour | `time_trap` | off (needs a rendered secret) | too fast / forged → spam 80; missing / expired → 30 |
 | Behaviour | `js_challenge` | off | missing/invalid answer → 15 (never hard) |
 | Identity | `user_agent` | on | empty UA → 40; tool/marker UA → **spam** 100 |
@@ -260,16 +288,16 @@ yet — see [docs/CHECKS.md](docs/CHECKS.md#dkim).
 
 ## By the numbers
 
-Measured from the repository tree on 2026-12-16 at commit `73fa0c5`; each figure
+Measured from the repository tree on 2026-12-19 at commit `d57453a`; each figure
 names the command that produced it.
 
 | Surface | Count | Measured from |
 |---|---|---|
-| PHP source files / lines | 102 / 15,214 | `find src -name '*.php'` and `wc -l` over `src/` |
+| PHP source files / lines | 102 / 15,386 | `find src -name '*.php'` and `wc -l` over `src/` |
 | Pipeline checks | 20 | files in `src/Check/` minus `SpamCheckInterface.php` |
 | WAF rules | 9 | files in `src/Waf/Rules/` |
-| Test methods | 693 | `public function test` declarations under `tests/` |
-| Test suite | 697 tests / 2,893 assertions | `php vendor/bin/phpunit` on 2026-12-16 (PHPUnit 13.4.5) |
+| Test methods | 704 | `public function test` declarations under `tests/` |
+| Test suite | 708 tests / 2,952 assertions | `php vendor/bin/phpunit` on 2026-12-19 (PHPUnit 13.4.5) |
 | English documentation pages | 7 | `docs/*.md` excluding `*.ru.md` |
 | Runtime Composer dependencies | 0 | `require` in `composer.json` (PHP extensions only) |
 | Supported PHP | 8.5+ | `require.php` in `composer.json`; CI matrix `8.5.12` and `8.5` |
@@ -544,7 +572,10 @@ machine. Runnable demo: [examples/bayes-train.php](examples/bayes-train.php).
 - **Dynamic honeypot** — the field name is
   `_hp_ + substr(hmac_sha256(secret, "formId|hourBucket"), 0, 12)`; the current
   and previous hour are accepted. A filled field is hard spam; a submission
-  without either field is suspicious.
+  without either field is suspicious. The secret falls back to
+  `time_trap.secret`, so a site that signs time-trap tokens gets the rotating
+  field by default (2.5); a honeypot value duplicating a real field's value is
+  autofill and is ignored (`honeypot.autofill_guard`).
 - **JS challenge** — a signed token + inline script computes a small challenge;
   a bot that does not run JavaScript submits an empty answer and is suspicious,
   never hard-spam. The script is CSP-hash friendly:
