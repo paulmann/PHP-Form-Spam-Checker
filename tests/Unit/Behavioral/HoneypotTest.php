@@ -109,7 +109,59 @@ final class HoneypotTest extends TestCase
     {
         $honeypot = new Honeypot($this->config(['static' => []]));
 
-        self::assertSame(['website', '_fs_hp'], $honeypot->staticFields());
+        self::assertSame(['_fs_hp'], $honeypot->staticFields());
+        self::assertSame(['website'], $honeypot->trapFields());
+        self::assertSame(['_fs_hp', 'website'], $honeypot->checkedStaticFields());
+    }
+
+    public function testSecretFallsBackToTheSharedTimeTrapSecret(): void
+    {
+        $shared = 'shared-time-trap-secret-0123456789';
+        $config = new Config([
+            'time_trap' => ['enabled' => true, 'secret' => $shared],
+        ]);
+        $honeypot = new Honeypot($config);
+
+        self::assertSame($shared, $honeypot->secret());
+        self::assertTrue($honeypot->isConfigured());
+        self::assertMatchesRegularExpression('/^_hp_[0-9a-f]{12}$/', $honeypot->fieldName('contact', self::NOW));
+
+        $own = new Honeypot(new Config([
+            'time_trap' => ['secret' => $shared],
+            'behavioral' => ['honeypot' => ['secret' => 'own-honeypot-secret-0123456789']],
+        ]));
+        self::assertSame('own-honeypot-secret-0123456789', $own->secret(), 'an explicit honeypot secret wins over the fallback');
+
+        $none = new Honeypot(new Config());
+        self::assertSame('', $none->secret());
+        self::assertFalse($none->isConfigured());
+    }
+
+    public function testAutofillSourceDetectsADuplicatedRealFieldValue(): void
+    {
+        $honeypot = new Honeypot($this->config());
+        $data = new RequestData([
+            'email' => 'mid1977@yandex.ru',
+            'website' => ' mid1977@yandex.ru ',
+            '_fs_hp' => 'MID1977@yandex.ru',
+            'name' => 'Иван',
+        ], now: self::NOW);
+
+        self::assertSame('email', $honeypot->autofillSource($data, 'website'));
+        self::assertSame('email', $honeypot->autofillSource($data, '_fs_hp'), 'comparison is case-insensitive and trimmed');
+        self::assertNull($honeypot->autofillSource(new RequestData(['website' => 'unique-value']), 'website'), 'a honeypot field never matches itself');
+
+        $different = new RequestData(['email' => 'mid1977@yandex.ru', 'website' => 'https://spam.example'], now: self::NOW);
+        self::assertNull($honeypot->autofillSource($different, 'website'));
+
+        $short = new RequestData(['name' => 'ok', 'website' => 'ok'], now: self::NOW);
+        self::assertNull($honeypot->autofillSource($short, 'website'), 'very short values are never treated as an autofill duplicate');
+
+        $disabled = new Config([
+            'behavioral' => ['honeypot' => ['secret' => self::SECRET]],
+            'honeypot' => ['autofill_guard' => false],
+        ]);
+        self::assertNull((new Honeypot($disabled))->autofillSource($data, 'website'));
     }
 
     public function testPrefixFallsBackToDefault(): void

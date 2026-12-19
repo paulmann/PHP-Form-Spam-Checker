@@ -163,8 +163,8 @@ final class SpamChecker
 
         // Behavioural additions (files may be absent during a partial deploy).
         if ($config->bool('behavioral.honeypot.dynamic', true)
-            && $config->string('behavioral.honeypot.secret') !== ''
             && class_exists(Check\DynamicHoneypotCheck::class)
+            && (new Behavioral\Honeypot($config))->secret() !== ''
         ) {
             $checks[] = new Check\DynamicHoneypotCheck($config);
         }

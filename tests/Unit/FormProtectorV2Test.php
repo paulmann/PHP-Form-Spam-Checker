@@ -24,9 +24,48 @@ final class FormProtectorV2Test extends TestCase
     {
         $html = $this->protector(new Config(['storage' => ['driver' => 'memory']]))->fields('contact');
 
-        self::assertStringContainsString('name="website"', $html);
+        self::assertStringContainsString('name="_fs_hp"', $html);
+        self::assertStringNotContainsString('name="website"', $html, 'website stays a server-only trap: autofill targets that name');
         self::assertStringContainsString('aria-hidden="true"', $html);
         self::assertStringNotContainsString('_fs_ts', $html);
+    }
+
+    public function testHoneypotInputsCarryAutofillOptOutAttributes(): void
+    {
+        $html = $this->protector(new Config(['storage' => ['driver' => 'memory']]))->fields('contact');
+
+        foreach (['autocomplete="off"', 'autocapitalize="off"', 'spellcheck="false"', 'data-lpignore="true"', 'data-1p-ignore="true"', 'data-bwignore="true"', 'data-form-type="other"'] as $attribute) {
+            self::assertStringContainsString($attribute, $html);
+        }
+    }
+
+    public function testTimeTrapSecretTurnsOnTheDynamicHoneypotField(): void
+    {
+        $config = new Config([
+            'storage' => ['driver' => 'memory'],
+            'time_trap' => ['enabled' => true, 'secret' => str_repeat('s', 32)],
+        ]);
+
+        $html = $this->protector($config)->fields('contact');
+        $expected = (new Honeypot($config))->fieldName('contact');
+
+        self::assertStringContainsString('name="' . $expected . '"', $html);
+        self::assertStringNotContainsString('name="website"', $html);
+        self::assertStringNotContainsString('name="_fs_hp"', $html);
+        self::assertMatchesRegularExpression('/name="_hp_[0-9a-f]{12}"/', $html);
+    }
+
+    public function testStaticModeRendersTheBehavioralStaticList(): void
+    {
+        $config = new Config([
+            'storage' => ['driver' => 'memory'],
+            'behavioral' => ['honeypot' => ['dynamic' => false, 'static' => ['_custom_trap']]],
+        ]);
+
+        $html = $this->protector($config)->fields('contact');
+
+        self::assertStringContainsString('name="_custom_trap"', $html);
+        self::assertStringNotContainsString('name="website"', $html);
     }
 
     public function testHoneypotCanBeDisabled(): void

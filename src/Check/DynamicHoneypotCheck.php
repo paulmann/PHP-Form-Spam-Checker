@@ -16,12 +16,15 @@ use FormSpamChecker\Data\RequestData;
  * Dynamic mode (`behavioral.honeypot.dynamic`, the default):
  *
  * - a filled field whose name matches the current or previous hour bucket for
- *   the submitted form is conclusive evidence of automation → hard `SPAM`;
+ *   the submitted form is conclusive evidence of automation → hard `SPAM` —
+ *   unless the value merely duplicates a real field's value (browser/password
+ *   manager autofill): `honeypot.autofill_guard` ignores such echoes;
  * - a submission that does not contain either expected field at all is
  *   suspicious (`behavioral.honeypot.missing_score`, default 10): a browser
  *   always posts the rendered form, a blind bot posts only its own fields;
  * - a secret shorter than 16 characters is a configuration error → `ERROR`
- *   (fail open, contributes 0).
+ *   (fail open, contributes 0). The secret is `behavioral.honeypot.secret`,
+ *   falling back to `time_trap.secret` (2.5.0).
  *
  * Static mode (`dynamic = false`) verifies the configured list of honeypot
  * field names (`behavioral.honeypot.static`, falling back to the 1.x
@@ -51,7 +54,7 @@ final readonly class DynamicHoneypotCheck implements SpamCheckInterface
             return CheckOutcome::error(
                 $this->name(),
                 \sprintf(
-                    'behavioral.honeypot.secret must be at least %d characters to use the dynamic honeypot',
+                    'behavioral.honeypot.secret (or time_trap.secret) must be at least %d characters to use the dynamic honeypot',
                     Honeypot::SECRET_MIN_LENGTH,
                 ),
             );
@@ -60,6 +63,16 @@ final readonly class DynamicHoneypotCheck implements SpamCheckInterface
         $filled = $honeypot->verify($data, $data->formId);
 
         if ($filled !== null) {
+            $source = $honeypot->autofillSource($data, $filled);
+
+            if ($source !== null) {
+                return CheckOutcome::ham(
+                    $this->name(),
+                    \sprintf('honeypot value duplicates field "%s" (autofill ignored)', $source),
+                    ['field' => $filled, 'autofill_field' => $source],
+                );
+            }
+
             return new CheckOutcome(
                 $this->name(),
                 CheckStatus::SPAM,
@@ -104,14 +117,33 @@ final readonly class DynamicHoneypotCheck implements SpamCheckInterface
         }
 
         $filled = [];
+        $ignored = [];
 
         foreach ($fields as $field) {
             if ($data->hasField($field) && $data->field($field) !== '') {
+                $source = $honeypot->autofillSource($data, $field);
+
+                if ($source !== null) {
+                    $ignored[$field] = $source;
+                    continue;
+                }
+
                 $filled[$field] = mb_substr($data->field($field), 0, self::VALUE_PREVIEW_LENGTH);
             }
         }
 
         if ($filled === []) {
+            if ($ignored !== []) {
+                return CheckOutcome::ham(
+                    $this->name(),
+                    \sprintf(
+                        'honeypot value duplicates field "%s" (autofill ignored)',
+                        implode(', ', array_unique(array_values($ignored))),
+                    ),
+                    ['autofill_ignored' => $ignored],
+                );
+            }
+
             return CheckOutcome::ham($this->name(), 'static honeypot empty');
         }
 

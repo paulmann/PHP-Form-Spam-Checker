@@ -30,6 +30,12 @@ final readonly class Honeypot
     public const BUCKET_SECONDS = 3600;
     public const TOKEN_LENGTH = 12;
 
+    /**
+     * Shortest honeypot value considered a duplicate of a real field when the
+     * autofill guard compares values ("1" or "ok" match too many fields).
+     */
+    public const AUTOFILL_MIN_LENGTH = 3;
+
     private const DEFAULT_PREFIX = '_hp_';
 
     public function __construct(private Config $config) {}
@@ -73,13 +79,92 @@ final readonly class Honeypot
             }
         }
 
-        foreach ($this->staticFields() as $name) {
+        foreach ($this->checkedStaticFields() as $name) {
             if ($data->hasField($name) && $data->field($name) !== '') {
                 return $name;
             }
         }
 
         return null;
+    }
+
+    /**
+     * The non-honeypot field whose value the filled honeypot copies, or null.
+     *
+     * Browsers and password managers sometimes fill hidden text inputs with the
+     * value of a real field — most often the e-mail address (the 2026-12
+     * level2.ru incident: `website` and `_fs_hp` received the entered e-mail).
+     * Such a duplicate is autofill, not a bot: when `honeypot.autofill_guard`
+     * is on (the default) the checks ignore the filled honeypot in that case.
+     * Values shorter than AUTOFILL_MIN_LENGTH are never treated as duplicates.
+     */
+    public function autofillSource(RequestData $data, string $honeypotField): ?string
+    {
+        if (!$this->config->bool('honeypot.autofill_guard', true)) {
+            return null;
+        }
+
+        $value = $data->field($honeypotField);
+
+        if ($value === '' || mb_strlen($value, 'UTF-8') < self::AUTOFILL_MIN_LENGTH) {
+            return null;
+        }
+
+        $needle = mb_strtolower($value, 'UTF-8');
+        $honeypotNames = array_fill_keys($this->checkedStaticFields(), true);
+        $honeypotNames[$honeypotField] = true;
+        $prefix = $this->prefix();
+
+        foreach ($data->fields as $name => $raw) {
+            if (!\is_string($raw)) {
+                continue;
+            }
+
+            if (isset($honeypotNames[$name]) || str_starts_with($name, $prefix)) {
+                continue;
+            }
+
+            $candidate = trim($raw);
+
+            if ($candidate === '') {
+                continue;
+            }
+
+            if (mb_strtolower($candidate, 'UTF-8') === $needle) {
+                return $name;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Static honeypot names that are checked, including server-only traps.
+     *
+     * @return list<string>
+     */
+    public function checkedStaticFields(): array
+    {
+        return array_values(array_unique([...$this->staticFields(), ...$this->trapFields()]));
+    }
+
+    /**
+     * Legacy server-only honeypot traps (`honeypot.traps`): checked when a bot
+     * posts them, but never rendered by FormProtector.
+     *
+     * @return list<string>
+     */
+    public function trapFields(): array
+    {
+        $fields = [];
+
+        foreach ($this->config->array('honeypot.traps', []) as $field) {
+            if (\is_string($field) && $field !== '') {
+                $fields[] = $field;
+            }
+        }
+
+        return array_values(array_unique($fields));
     }
 
     /**
@@ -117,7 +202,18 @@ final readonly class Honeypot
 
     public function secret(): string
     {
-        return $this->config->string('behavioral.honeypot.secret');
+        $secret = $this->config->string('behavioral.honeypot.secret');
+
+        if ($secret === '') {
+            // The shared deployment secret is a reasonable default: a site
+            // that signs its time-trap tokens already has a strong secret, and
+            // reusing it turns the rotating honeypot on without extra
+            // configuration (the same fallback JsChallenge uses; documented
+            // since 2.0 but missing in the code until 2.5.0).
+            $secret = $this->config->string('time_trap.secret');
+        }
+
+        return $secret;
     }
 
     /**

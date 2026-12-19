@@ -31,9 +31,12 @@ final readonly class CheckOutcome
         }
     }
 
-    public static function ham(string $check, string $reason = ''): self
+    /**
+     * @param array<string, mixed> $evidence
+     */
+    public static function ham(string $check, string $reason = '', array $evidence = []): self
     {
-        return new self($check, CheckStatus::HAM, 0, $reason);
+        return new self($check, CheckStatus::HAM, 0, $reason, $evidence);
     }
 
     /**

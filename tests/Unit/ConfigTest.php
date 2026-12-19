@@ -17,7 +17,9 @@ final class ConfigTest extends TempDirTestCase
         self::assertSame(30, $config->int('thresholds.suspicious'));
         self::assertSame(60, $config->int('thresholds.spam'));
         self::assertTrue($config->bool('honeypot.enabled'));
-        self::assertSame(['website', '_fs_hp'], $config->array('honeypot.fields'));
+        self::assertSame(['_fs_hp'], $config->array('honeypot.fields'));
+        self::assertSame(['website'], $config->array('honeypot.traps'), 'website stays a server-only trap, not a rendered field');
+        self::assertTrue($config->bool('honeypot.autofill_guard'));
         self::assertFalse($config->bool('time_trap.enabled'));
     }
 

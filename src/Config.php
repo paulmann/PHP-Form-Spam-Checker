@@ -336,8 +336,17 @@ final class Config
             ],
             'honeypot' => [
                 'enabled' => true,
-                'fields' => ['website', '_fs_hp'],
+                // Rendered when the dynamic honeypot is off and checked always.
+                // `website` moved to `traps` in 2.5.0: browsers and password
+                // managers autofill an input with that name.
+                'fields' => ['_fs_hp'],
+                // Legacy server-side traps: checked when a bot posts them,
+                // never rendered by FormProtector.
+                'traps' => ['website'],
                 'score' => 100,
+                // A filled honeypot whose value duplicates a real field's
+                // value (autofilled e-mail) is ignored, not a hard spam verdict.
+                'autofill_guard' => true,
             ],
             'time_trap' => [
                 'enabled' => false,

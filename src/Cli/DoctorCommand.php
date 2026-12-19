@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace FormSpamChecker\Cli;
 
 use Closure;
+use FormSpamChecker\Behavioral\Honeypot;
 use FormSpamChecker\Config;
 use FormSpamChecker\Integration\RejectedStore;
 use FormSpamChecker\Integration\SiteConfig;
@@ -398,10 +399,11 @@ final class DoctorCommand
 
         $add('honeypot', $config->bool('honeypot.enabled', true), [
             'fields' => self::stringList($config->get('honeypot.fields', [])),
+            'traps' => self::stringList($config->get('honeypot.traps', [])),
         ]);
         $add(
             'dynamic_honeypot',
-            $config->bool('behavioral.honeypot.dynamic', true) && $config->string('behavioral.honeypot.secret') !== '',
+            $config->bool('behavioral.honeypot.dynamic', true) && (new Honeypot($config))->secret() !== '',
         );
         $add('time_trap', $config->bool('time_trap.enabled', false));
         $add('user_agent', $config->bool('user_agent.enabled', true));
@@ -654,9 +656,9 @@ final class DoctorCommand
             $warnings[] = 'time_trap.enabled is true but time_trap.secret is shorter than 16 characters (the check errors and fails open)';
         }
 
-        $honeypotSecret = $config->string('behavioral.honeypot.secret');
-        if ($config->bool('behavioral.honeypot.dynamic', true) && $honeypotSecret !== '' && mb_strlen($honeypotSecret) < 16) {
-            $warnings[] = 'behavioral.honeypot.secret is shorter than 16 characters';
+        $honeypotSecret = (new Honeypot($config))->secret();
+        if ($config->bool('behavioral.honeypot.dynamic', true) && $honeypotSecret !== '' && mb_strlen($honeypotSecret) < Honeypot::SECRET_MIN_LENGTH) {
+            $warnings[] = 'behavioral.honeypot.secret is shorter than 16 characters (the shared time_trap.secret is used when it is empty)';
         }
     }
 
@@ -844,7 +846,7 @@ final class DoctorCommand
             $fields = $check['fields'] ?? null;
             if (\is_array($fields)) {
                 $parts = [];
-                foreach (['include', 'exclude', 'fields'] as $key) {
+                foreach (['include', 'exclude', 'fields', 'traps'] as $key) {
                     $list = $fields[$key] ?? null;
                     if (\is_array($list) && $list !== []) {
                         $parts[] = $key . '=' . implode(',', self::stringList($list));

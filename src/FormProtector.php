@@ -91,6 +91,22 @@ final class FormProtector
     }
 
     /**
+     * Hidden honeypot input(s).
+     *
+     * Dynamic mode (`behavioral.honeypot.dynamic = true` and a non-empty
+     * secret — `behavioral.honeypot.secret` or the shared `time_trap.secret`):
+     * exactly one input with the hour-rotating `_hp_<12 hex>` name. The static
+     * list (`honeypot.fields`, or `behavioral.honeypot.static`) is rendered
+     * only when dynamic mode is off; `honeypot.traps` are never rendered and
+     * remain server-side traps for bots that post the legacy names.
+     *
+     * The inputs carry the usual autofill opt-outs (`autocomplete="off"`,
+     * `data-lpignore`, `data-1p-ignore`, `data-bwignore`, `data-form-type`):
+     * browsers and password managers fill hidden text inputs regardless of
+     * `autocomplete`, most notoriously a field named `website`. The server
+     * side has a second line of defence — `honeypot.autofill_guard` ignores a
+     * honeypot value that merely duplicates a real field's value.
+     *
      * @param array{honeypot?: bool, token?: bool, js?: bool, container_style?: string, token_field?: string} $options
      */
     private function honeypotFields(Config $config, string $formId, array $options): string
@@ -98,20 +114,23 @@ final class FormProtector
         $style = $options['container_style']
             ?? 'position:absolute;left:-9999px;top:-9999px;width:1px;height:1px;overflow:hidden';
 
-        $dynamic = $config->bool('behavioral.honeypot.dynamic', true)
-            && $config->string('behavioral.honeypot.secret') !== ''
-            && class_exists(Honeypot::class);
+        $names = [];
 
-        if ($dynamic) {
+        if ($config->bool('behavioral.honeypot.dynamic', true) && class_exists(Honeypot::class)) {
             $honeypot = new Honeypot($config);
-            $names = [$honeypot->fieldName($formId)];
-        } else {
-            $names = [];
-            foreach ($config->array('honeypot.fields', []) as $field) {
-                if (\is_string($field) && $field !== '') {
-                    $names[] = $field;
-                }
+
+            if ($honeypot->secret() !== '') {
+                $names = [$honeypot->fieldName($formId)];
             }
+        }
+
+        if ($names === []) {
+            $names = class_exists(Honeypot::class)
+                ? (new Honeypot($config))->staticFields()
+                : array_values(array_filter(
+                    $config->array('honeypot.fields', []),
+                    static fn(mixed $field): bool => \is_string($field) && $field !== '',
+                ));
         }
 
         if ($names === []) {
@@ -121,7 +140,7 @@ final class FormProtector
         $inputs = [];
         foreach ($names as $name) {
             $inputs[] = \sprintf(
-                '<input type="text" name="%s" value="" tabindex="-1" autocomplete="off" aria-hidden="true">',
+                '<input type="text" name="%s" value="" tabindex="-1" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" aria-hidden="true">',
                 $this->escape($name),
             );
         }
