@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace FormSpamChecker\Waf;
 
+use FormSpamChecker\Config;
+use FormSpamChecker\Support\ClientIp;
+
 /**
  * Immutable snapshot of one HTTP request as the WAF rules see it.
  *
@@ -69,6 +72,7 @@ final readonly class WafRequest
         ?array $cookie = null,
         ?string $body = null,
         int $maxBodyBytes = self::DEFAULT_MAX_BODY_BYTES,
+        ?Config $config = null,
     ): self {
         $server ??= $_SERVER;
 
@@ -117,7 +121,7 @@ final readonly class WafRequest
         return new self(
             method: $method,
             uri: $uri,
-            ip: self::clientIp($server),
+            ip: self::clientIp($server, $config),
             body: $body,
             contentType: $contentType,
             contentLength: $contentLength,
@@ -291,35 +295,11 @@ final readonly class WafRequest
     /**
      * @param array<mixed> $server
      */
-    private static function clientIp(array $server): string
+    private static function clientIp(array $server, ?Config $config = null): string
     {
-        $ip = '';
-
-        foreach (['HTTP_CF_CONNECTING_IP', 'HTTP_X_REAL_IP', 'REMOTE_ADDR'] as $key) {
-            $candidate = trim(self::scalarString($server[$key] ?? null));
-
-            if ($candidate !== '') {
-                $ip = $candidate;
-                break;
-            }
-        }
-
-        // X-Forwarded-For is only honoured behind a local reverse proxy:
-        // otherwise any client could choose its own address.
-        $forwarded = self::scalarString($server['HTTP_X_FORWARDED_FOR'] ?? null);
-        $remote = self::scalarString($server['REMOTE_ADDR'] ?? null);
-
-        $isLoopback = $remote === '::1' || str_starts_with($remote, '127.') || str_starts_with($remote, '::ffff:127.');
-
-        if ($forwarded !== '' && $isLoopback) {
-            $first = trim(explode(',', $forwarded)[0]);
-
-            if (filter_var($first, FILTER_VALIDATE_IP) !== false) {
-                $ip = $first;
-            }
-        }
-
-        return $ip;
+        // Proxy headers are honoured only when REMOTE_ADDR is a configured
+        // trusted proxy (ip.trusted_proxies); otherwise they are attacker data.
+        return ClientIp::resolve($server, $config);
     }
 
     private static function scalarString(mixed $value): string

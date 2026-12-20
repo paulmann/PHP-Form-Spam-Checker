@@ -239,6 +239,8 @@ final class Config
             );
         }
 
+        Support\SecretStrength::warnOnce('time_trap.secret', $secret);
+
         return $secret;
     }
 
@@ -333,6 +335,14 @@ final class Config
             'fields' => [
                 'max_length' => 5000,
                 'exclude' => [],
+            ],
+            // Client IP resolution. Proxy headers (CF-Connecting-IP, X-Real-IP,
+            // X-Forwarded-For) are ignored unless REMOTE_ADDR is a trusted proxy.
+            // List your reverse proxy addresses or CIDR ranges; empty = safe
+            // default, REMOTE_ADDR is always the client. `waf.trusted_proxies`
+            // is accepted as an alias when this list is empty.
+            'ip' => [
+                'trusted_proxies' => [],
             ],
             'honeypot' => [
                 'enabled' => true,
@@ -513,7 +523,19 @@ final class Config
             ],
             'endpoint' => [
                 'key' => '',
-                'max_body_bytes' => 262144,
+                // Fail closed: an endpoint without a key answers 503 until a key
+                // is configured or this is explicitly set to false (dev only).
+                'require_key' => true,
+                // Hard caps for the HTTP bridge input; tightened in 2.6.0.
+                'max_body_bytes' => 65536,
+                'max_fields' => 100,
+                // Per-IP limit for the HTTP bridge (before authentication, so a
+                // brute-force attempt is throttled too).
+                'rate_limit' => [
+                    'enabled' => true,
+                    'max' => 30,
+                    'window' => 60,
+                ],
             ],
             'pipeline' => [
                 'stop_on_spam' => true,

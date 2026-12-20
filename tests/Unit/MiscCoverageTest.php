@@ -141,7 +141,7 @@ final class MiscCoverageTest extends TempDirTestCase
             $_SERVER = $previous;
         }
 
-        self::assertSame('203.0.113.5', $context->ip);
+        self::assertSame('127.0.0.1', $context->ip, 'X-Forwarded-For is ignored unless the proxy is trusted');
         self::assertSame('UA/1', $context->userAgent);
         self::assertSame('https://ref', $context->referer);
         self::assertSame('/p', $context->page);
@@ -272,7 +272,7 @@ final class MiscCoverageTest extends TempDirTestCase
             $_SERVER = $previous;
         }
 
-        self::assertSame('203.0.113.8', $request->ip);
+        self::assertSame('127.0.0.1', $request->ip, 'proxy headers are ignored without trusted_proxies');
         self::assertSame('application/json', $request->header('content-type'));
         self::assertSame(['a' => '1'], $request->query);
         self::assertSame('POST', $request->method);

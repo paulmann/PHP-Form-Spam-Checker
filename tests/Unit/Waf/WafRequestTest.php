@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace FormSpamChecker\Tests\Unit\Waf;
 
+use FormSpamChecker\Config;
 use FormSpamChecker\Waf\WafRequest;
 use PHPUnit\Framework\TestCase;
 
@@ -71,16 +72,22 @@ final class WafRequestTest extends TestCase
         self::assertSame(10, $request->contentLength);
     }
 
-    public function testForwardedForIsOnlyTrustedBehindALoopbackProxy(): void
+    public function testForwardedForIsIgnoredUnlessTheProxyIsTrusted(): void
     {
+        $server = [
+            'REMOTE_ADDR' => '127.0.0.1',
+            'HTTP_X_FORWARDED_FOR' => '198.51.100.7, 10.0.0.1',
+        ];
+
+        $untrusted = WafRequest::fromGlobals(server: $server, get: [], post: [], cookie: []);
+        self::assertSame('127.0.0.1', $untrusted->ip, 'loopback is not trusted by default');
+
         $behindProxy = WafRequest::fromGlobals(
-            server: [
-                'REMOTE_ADDR' => '127.0.0.1',
-                'HTTP_X_FORWARDED_FOR' => '198.51.100.7, 10.0.0.1',
-            ],
+            server: $server,
             get: [],
             post: [],
             cookie: [],
+            config: new Config(['ip' => ['trusted_proxies' => ['127.0.0.0/8']]]),
         );
         self::assertSame('198.51.100.7', $behindProxy->ip);
 
@@ -92,24 +99,31 @@ final class WafRequestTest extends TestCase
             get: [],
             post: [],
             cookie: [],
+            config: new Config(['ip' => ['trusted_proxies' => ['127.0.0.0/8']]]),
         );
-        self::assertSame('203.0.113.9', $direct->ip);
+        self::assertSame('203.0.113.9', $direct->ip, 'a non-proxy peer cannot spoof the forwarded address');
     }
 
-    public function testCloudflareAndRealIpHeadersWinOverTheRemoteAddress(): void
+    public function testCloudflareAndRealIpHeadersAreUsedOnlyFromTrustedProxies(): void
     {
+        $server = [
+            'REMOTE_ADDR' => '10.0.0.1',
+            'HTTP_CF_CONNECTING_IP' => '198.51.100.20',
+            'HTTP_X_REAL_IP' => '198.51.100.30',
+        ];
+
+        $spoofed = WafRequest::fromGlobals(server: $server, get: [], post: [], cookie: []);
+        self::assertSame('10.0.0.1', $spoofed->ip, 'headers from an untrusted peer are ignored');
+
         $request = WafRequest::fromGlobals(
-            server: [
-                'REMOTE_ADDR' => '10.0.0.1',
-                'HTTP_CF_CONNECTING_IP' => '198.51.100.20',
-                'HTTP_X_REAL_IP' => '198.51.100.30',
-            ],
+            server: $server,
             get: [],
             post: [],
             cookie: [],
+            config: new Config(['ip' => ['trusted_proxies' => ['10.0.0.0/8']]]),
         );
 
-        self::assertSame('198.51.100.20', $request->ip);
+        self::assertSame('198.51.100.20', $request->ip, 'CF-Connecting-IP wins over X-Real-IP from a trusted proxy');
     }
 
     public function testMultipartBodiesAreNotScannable(): void

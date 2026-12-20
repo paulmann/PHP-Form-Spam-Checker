@@ -295,6 +295,7 @@ final class WafGuard
                 $cookie,
                 $body,
                 $this->maxBodyBytes(),
+                $this->config,
             );
 
             if (!$this->shouldInspect($request)) {

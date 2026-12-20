@@ -7,6 +7,9 @@ namespace FormSpamChecker\Http;
 use FormSpamChecker\Config;
 use FormSpamChecker\Data\RequestData;
 use FormSpamChecker\SpamChecker;
+use FormSpamChecker\Storage\StorageInterface;
+use FormSpamChecker\Support\ClientIp;
+use FormSpamChecker\Support\SecretStrength;
 use InvalidArgumentException;
 use JsonException;
 use Throwable;
@@ -19,12 +22,40 @@ use Throwable;
  * "context":{...}}. The endpoint never echoes submitted user data back: the
  * response contains the verdict and the evidence produced by the checks.
  *
- * When `endpoint.key` is configured, every request must carry a matching
- * `X-Spam-Checker-Key` header (constant-time comparison).
+ * Security model (2.6.0):
+ *  - `endpoint.key` is **required by default** (`endpoint.require_key = true`):
+ *    an endpoint without a key answers 503 instead of accepting requests; the
+ *    key is sent in `X-Spam-Checker-Key` and compared in constant time.
+ *  - Per-IP rate limit (`endpoint.rate_limit`, 30 requests per 60 s) runs before
+ *    authentication and answers 429 with `Retry-After`.
+ *  - Body and field-count limits are enforced before decoding/processing
+ *    (`endpoint.max_body_bytes` 64 KiB, `endpoint.max_fields` 100).
+ *  - Internal error details stay in the server log; the client gets a generic
+ *    error envelope.
+ *  - The client IP for the rate limit is REMOTE_ADDR unless a trusted proxy is
+ *    listed in `ip.trusted_proxies`.
  */
 final class CheckEndpoint
 {
-    public function __construct(private readonly Config $config) {}
+    private const int MIN_BODY_BYTES = 1024;
+
+    /**
+     * Messages already written to error_log in this process.
+     *
+     * @var array<string, true>
+     */
+    private static array $logged = [];
+
+    private ?StorageInterface $storage;
+
+    private bool $storageUnavailable = false;
+
+    public function __construct(
+        private readonly Config $config,
+        ?StorageInterface $storage = null,
+    ) {
+        $this->storage = $storage;
+    }
 
     public static function fromEnvironment(): self
     {
@@ -47,7 +78,7 @@ final class CheckEndpoint
         header('X-Content-Type-Options: nosniff');
         header('Cache-Control: no-store');
 
-        $max = max(1024, $this->config->int('endpoint.max_body_bytes', 262144));
+        $max = max(self::MIN_BODY_BYTES, $this->config->int('endpoint.max_body_bytes', 65536));
         $raw = file_get_contents('php://input', false, null, 0, $max + 1);
 
         $methodValue = $_SERVER['REQUEST_METHOD'] ?? '';
@@ -60,15 +91,20 @@ final class CheckEndpoint
         );
 
         http_response_code($response['status']);
+
+        foreach ($response['headers'] ?? [] as $name => $value) {
+            header($name . ': ' . $value);
+        }
+
         echo $response['body'];
         exit;
     }
 
     /**
-     * Pure request handling (no I/O), used by {@see handle()} and by tests.
+     * Pure request handling (no network), used by {@see handle()} and by tests.
      *
-     * @param  array<mixed>                   $server
-     * @return array{status:int, body:string}
+     * @param  array<mixed>                                                      $server
+     * @return array{status: int, body: string, headers?: array<string, string>}
      */
     public function respond(string $method, array $server, string $raw): array
     {
@@ -76,18 +112,47 @@ final class CheckEndpoint
             return ['status' => 405, 'body' => $this->json(['status' => 'error', 'error' => 'method not allowed, use POST'])];
         }
 
-        $key = $this->config->string('endpoint.key');
+        // Rate limit before authentication: a key brute-force attempt is throttled too.
+        $retryAfter = $this->rateLimitRetryAfter($server);
+
+        if ($retryAfter !== null) {
+            return [
+                'status' => 429,
+                'body' => $this->json(['status' => 'error', 'error' => 'rate limit exceeded']),
+                'headers' => ['Retry-After' => (string) $retryAfter],
+            ];
+        }
+
+        $key = trim($this->config->string('endpoint.key'));
+        $requireKey = $this->config->bool('endpoint.require_key', true);
+
+        if ($requireKey && $key === '') {
+            $this->warnOnce(
+                'key-missing',
+                '[spam-checker] endpoint.key is not configured; refusing HTTP bridge requests (503). '
+                . 'Set endpoint.key, or explicitly set endpoint.require_key=false for a trusted local-only endpoint.',
+            );
+
+            return ['status' => 503, 'body' => $this->json(['status' => 'error', 'error' => 'endpoint key is not configured'])];
+        }
 
         if ($key !== '') {
+            SecretStrength::warnOnce('endpoint.key', $key);
             $providedValue = $server['HTTP_X_SPAM_CHECKER_KEY'] ?? '';
             $provided = \is_string($providedValue) ? $providedValue : '';
 
             if (!$this->isAuthorized($provided)) {
                 return ['status' => 403, 'body' => $this->json(['status' => 'error', 'error' => 'forbidden'])];
             }
+        } else {
+            $this->warnOnce(
+                'open-endpoint',
+                '[spam-checker] endpoint.require_key is false and endpoint.key is empty: '
+                . 'the HTTP endpoint accepts unauthenticated requests',
+            );
         }
 
-        $max = max(1024, $this->config->int('endpoint.max_body_bytes', 262144));
+        $max = max(self::MIN_BODY_BYTES, $this->config->int('endpoint.max_body_bytes', 65536));
 
         if (\strlen($raw) > $max) {
             return ['status' => 413, 'body' => $this->json(['status' => 'error', 'error' => 'request body too large'])];
@@ -112,10 +177,14 @@ final class CheckEndpoint
             }
 
             return ['status' => 200, 'body' => $this->json($this->process($payload))];
-        } catch (JsonException $exception) {
-            return ['status' => 400, 'body' => $this->json(['status' => 'error', 'error' => 'invalid JSON: ' . $exception->getMessage()])];
+        } catch (JsonException) {
+            return ['status' => 400, 'body' => $this->json(['status' => 'error', 'error' => 'invalid JSON'])];
+        } catch (InvalidArgumentException $exception) {
+            return ['status' => 400, 'body' => $this->json(['status' => 'error', 'error' => $exception->getMessage()])];
         } catch (Throwable $exception) {
-            return ['status' => 500, 'body' => $this->json(['status' => 'error', 'error' => 'spam checker error: ' . $exception->getMessage()])];
+            error_log('[spam-checker] endpoint error: ' . $exception->getMessage());
+
+            return ['status' => 500, 'body' => $this->json(['status' => 'error', 'error' => 'internal error'])];
         }
     }
 
@@ -148,8 +217,10 @@ final class CheckEndpoint
             }
         }
 
-        if (\count($fields) > 200) {
-            throw new InvalidArgumentException('too many fields (max 200)');
+        $maxFields = max(1, min(1000, $this->config->int('endpoint.max_fields', 100)));
+
+        if (\count($fields) > $maxFields) {
+            throw new InvalidArgumentException(\sprintf('too many fields (max %d)', $maxFields));
         }
 
         $context = isset($payload['context']) && \is_array($payload['context']) ? $payload['context'] : [];
@@ -157,7 +228,11 @@ final class CheckEndpoint
         $headers = [];
         if (isset($context['headers']) && \is_array($context['headers'])) {
             foreach ($context['headers'] as $name => $value) {
-                if (\is_string($name) && \is_string($value)) {
+                if (\count($headers) >= 50) {
+                    break;
+                }
+
+                if (\is_string($name) && \is_string($value) && \strlen($name) <= 100 && \strlen($value) <= 8192) {
                     $headers[strtolower($name)] = $value;
                 }
             }
@@ -217,13 +292,77 @@ final class CheckEndpoint
 
     public function isAuthorized(string $providedKey): bool
     {
-        $key = $this->config->string('endpoint.key');
+        $key = trim($this->config->string('endpoint.key'));
 
         if ($key === '') {
-            return true;
+            return !$this->config->bool('endpoint.require_key', true);
         }
 
         return $providedKey !== '' && hash_equals($key, $providedKey);
+    }
+
+    /**
+     * Seconds until the caller may retry when the per-IP limit is exceeded,
+     * null when the request is allowed (or the limiter is disabled/unavailable).
+     *
+     * @param array<mixed> $server
+     */
+    private function rateLimitRetryAfter(array $server): ?int
+    {
+        if (!$this->config->bool('endpoint.rate_limit.enabled', true)) {
+            return null;
+        }
+
+        $max = max(1, $this->config->int('endpoint.rate_limit.max', 30));
+        $window = max(1, $this->config->int('endpoint.rate_limit.window', 60));
+        $storage = $this->storage();
+
+        if ($storage === null) {
+            return null;
+        }
+
+        $ip = ClientIp::resolve($server, $this->config);
+        $bucket = 'endpoint-rate:' . hash('sha256', $ip !== '' ? $ip : 'unknown');
+
+        try {
+            $count = $storage->increment($bucket, $window);
+        } catch (Throwable $exception) {
+            error_log('[spam-checker] endpoint rate limit unavailable, failing open: ' . $exception->getMessage());
+
+            return null;
+        }
+
+        return $count > $max ? $window : null;
+    }
+
+    private function storage(): ?StorageInterface
+    {
+        if ($this->storage !== null) {
+            return $this->storage;
+        }
+
+        if ($this->storageUnavailable) {
+            return null;
+        }
+
+        try {
+            $this->storage = SpamChecker::createStorage($this->config);
+        } catch (Throwable $exception) {
+            $this->storageUnavailable = true;
+            error_log('[spam-checker] endpoint storage unavailable, rate limit disabled: ' . $exception->getMessage());
+        }
+
+        return $this->storage;
+    }
+
+    private function warnOnce(string $key, string $message): void
+    {
+        if (isset(self::$logged[$key])) {
+            return;
+        }
+
+        self::$logged[$key] = true;
+        error_log($message);
     }
 
     /**
@@ -231,6 +370,9 @@ final class CheckEndpoint
      */
     private function json(array $data): string
     {
-        return json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        return json_encode(
+            $data,
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR,
+        );
     }
 }

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace FormSpamChecker\Data;
 
+use FormSpamChecker\Config;
+use FormSpamChecker\Support\ClientIp;
 use NoDiscard;
 
 /**
@@ -204,7 +206,7 @@ final readonly class RequestData
      * @param array<string, mixed>|null $server
      * @param array<string, mixed>|null $post
      */
-    public static function fromGlobals(?array $server = null, ?array $post = null, string $formId = 'default'): self
+    public static function fromGlobals(?array $server = null, ?array $post = null, string $formId = 'default', ?Config $config = null): self
     {
         if ($server === null) {
             /** @var array<string, mixed> $server */
@@ -229,26 +231,7 @@ final readonly class RequestData
             }
         }
 
-        $ip = '';
-        foreach (['HTTP_CF_CONNECTING_IP', 'HTTP_X_REAL_IP', 'REMOTE_ADDR'] as $key) {
-            if (isset($server[$key]) && \is_string($server[$key]) && trim($server[$key]) !== '') {
-                $ip = trim($server[$key]);
-                break;
-            }
-        }
-
-        if (!isset($server['HTTP_CF_CONNECTING_IP']) && isset($server['HTTP_X_FORWARDED_FOR']) && \is_string($server['HTTP_X_FORWARDED_FOR'])) {
-            $remote = $server['REMOTE_ADDR'] ?? '';
-            if (!\is_string($remote)) {
-                $remote = '';
-            }
-            if (self::isLoopback($remote)) {
-                $first = trim(explode(',', $server['HTTP_X_FORWARDED_FOR'])[0]);
-                if (filter_var($first, FILTER_VALIDATE_IP) !== false) {
-                    $ip = $first;
-                }
-            }
-        }
+        $ip = ClientIp::resolve($server, $config);
 
         $query = [];
         if (isset($server['QUERY_STRING']) && \is_string($server['QUERY_STRING']) && $server['QUERY_STRING'] !== '') {
@@ -307,11 +290,5 @@ final readonly class RequestData
             'now' => $this->timestamp(),
             'formId' => $this->formId,
         ];
-    }
-
-    private static function isLoopback(string $ip): bool
-    {
-        return $ip !== ''
-            && ($ip === '::1' || str_starts_with($ip, '127.') || str_starts_with($ip, '::ffff:127.'));
     }
 }

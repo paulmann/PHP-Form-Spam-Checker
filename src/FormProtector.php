@@ -82,7 +82,7 @@ final class FormProtector
         /** @var array<string, mixed> $fields */
         $fields = $_POST;
 
-        return $this->verify($fields, $formId, $context ?? Context::fromGlobals());
+        return $this->verify($fields, $formId, $context ?? Context::fromGlobals($this->config));
     }
 
     public function config(): Config

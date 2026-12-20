@@ -231,7 +231,7 @@ final class FormGuard
     public function evaluate(array $server, array $fields): Verdict
     {
         return $this->checker->checkRequest(
-            RequestData::fromGlobals($server, $fields, $this->formId),
+            RequestData::fromGlobals($server, $fields, $this->formId, $this->config),
         );
     }
 
@@ -397,7 +397,7 @@ final class FormGuard
                 $files = $_FILES;
             }
 
-            $request = RequestData::fromGlobals($server, $fields, $this->formId);
+            $request = RequestData::fromGlobals($server, $fields, $this->formId, $this->config);
             $record = RejectedStore::capture(
                 $request,
                 $this->config,

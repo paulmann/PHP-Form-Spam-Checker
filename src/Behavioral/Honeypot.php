@@ -6,6 +6,7 @@ namespace FormSpamChecker\Behavioral;
 
 use FormSpamChecker\Config;
 use FormSpamChecker\Data\RequestData;
+use FormSpamChecker\Support\SecretStrength;
 use NoDiscard;
 
 /**
@@ -211,6 +212,8 @@ final readonly class Honeypot
             // configuration (the same fallback JsChallenge uses; documented
             // since 2.0 but missing in the code until 2.5.0).
             $secret = $this->config->string('time_trap.secret');
+        } else {
+            SecretStrength::warnOnce('behavioral.honeypot.secret', $secret);
         }
 
         return $secret;

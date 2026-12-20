@@ -441,7 +441,7 @@ final class DoctorCommandTest extends TempDirTestCase
         self::assertStringContainsString('thresholds.spam must be an integer, array given', $warnings);
         self::assertStringContainsString('length.hard_max is below length.max', $warnings);
         self::assertStringContainsString('time_trap.enabled is true but time_trap.secret is shorter than 16 characters', $warnings);
-        self::assertStringContainsString('behavioral.honeypot.secret is shorter than 16 characters', $warnings);
+        self::assertStringContainsString('behavioral.honeypot.secret is shorter than 32 characters', $warnings);
         self::assertStringContainsString('language: language.min_letters must be an integer >= 1, null given', $warnings);
 
         [$codeHuman, $outHuman] = $this->doctor(['--site=edges.ru', '--dir=' . $dir]);
@@ -530,5 +530,84 @@ final class DoctorCommandTest extends TempDirTestCase
         self::assertSame(2, $code3);
         self::assertStringContainsString('no configuration found', $err3);
         self::assertSame('', trim($out3));
+    }
+
+    public function testSecurityWarningsForEndpointAndSecrets(): void
+    {
+        $dir = $this->tempDir();
+        $config = $this->siteConfig($dir);
+        $config['site'] = 'security.example';
+        $config['config']['endpoint'] = [
+            'key' => '',
+            'require_key' => true,
+        ];
+        $config['config']['time_trap'] = ['enabled' => false, 'secret' => '0123456789abcdef'];
+        $this->writeConfig($dir, 'security.example.php', $config);
+
+        [$code, $out, $err] = $this->doctor(['--site=security.example', '--dir=' . $dir, '--json']);
+        self::assertSame(1, $code, $err . $out);
+        $data = $this->decode($out);
+        /** @var list<string> $warningList */
+        $warningList = $data['warnings'];
+        $warnings = implode("\n", $warningList);
+        self::assertStringContainsString('endpoint.key is empty while endpoint.require_key is true', $warnings);
+        self::assertStringContainsString('time_trap.secret is shorter than 32 characters', $warnings);
+        self::assertArrayHasKey('notices', $data);
+        /** @var list<string> $noticeList */
+        $noticeList = $data['notices'];
+        self::assertStringContainsString('ip.trusted_proxies is empty', implode("\n", $noticeList));
+        self::assertFalse($data['endpoint']['key_set']);
+        self::assertTrue($data['endpoint']['require_key']);
+        self::assertSame(65536, $data['endpoint']['max_body_bytes']);
+        self::assertSame(100, $data['endpoint']['max_fields']);
+        self::assertSame([], $data['ip']['trusted_proxies']);
+
+        [$codeHuman, $outHuman] = $this->doctor(['--site=security.example', '--dir=' . $dir]);
+        self::assertSame(1, $codeHuman);
+        self::assertStringContainsString('endpoint: key missing, require_key yes', $outHuman);
+        self::assertStringContainsString('ip:       trusted_proxies (none', $outHuman);
+        self::assertStringContainsString('notes:', $outHuman);
+    }
+
+    public function testStrongSecretsAndTrustedProxyProduceNoWarnings(): void
+    {
+        $dir = $this->tempDir();
+        $config = $this->siteConfig($dir);
+        $config['site'] = 'strong.example';
+        $config['config']['endpoint'] = [
+            'key' => str_repeat('k', 64),
+            'require_key' => true,
+        ];
+        $config['config']['time_trap'] = ['enabled' => false, 'secret' => str_repeat('s', 64)];
+        $config['config']['ip'] = ['trusted_proxies' => ['127.0.0.1', '10.0.0.0/8']];
+        $this->writeConfig($dir, 'strong.example.php', $config);
+
+        [$code, $out, $err] = $this->doctor(['--site=strong.example', '--dir=' . $dir, '--json']);
+        self::assertSame(0, $code, $err . $out);
+        $data = $this->decode($out);
+        self::assertSame([], $data['warnings']);
+        self::assertSame([], $data['notices']);
+        self::assertTrue($data['endpoint']['key_set']);
+        self::assertSame(['127.0.0.1', '10.0.0.0/8'], $data['ip']['trusted_proxies']);
+    }
+
+    public function testWeakEndpointKeyAndPlaceholderSecretsAreReported(): void
+    {
+        $dir = $this->tempDir();
+        $config = $this->siteConfig($dir);
+        $config['site'] = 'weak.example';
+        $config['config']['endpoint'] = ['key' => 'short-key', 'require_key' => true];
+        $config['config']['time_trap'] = ['enabled' => false, 'secret' => 'CHANGE-ME-at-least-16-random-characters'];
+        $config['config']['ip'] = ['trusted_proxies' => ['10.0.0.0/8']];
+        $this->writeConfig($dir, 'weak.example.php', $config);
+
+        [$code, $out] = $this->doctor(['--site=weak.example', '--dir=' . $dir, '--json']);
+        self::assertSame(1, $code);
+        $data = $this->decode($out);
+        /** @var list<string> $warningList */
+        $warningList = $data['warnings'];
+        $warnings = implode("\n", $warningList);
+        self::assertStringContainsString('endpoint.key is shorter than 32 characters', $warnings);
+        self::assertStringContainsString('time_trap.secret still contains the example placeholder CHANGE-ME', $warnings);
     }
 }

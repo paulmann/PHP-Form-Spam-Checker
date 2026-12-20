@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace FormSpamChecker;
 
+use FormSpamChecker\Support\ClientIp;
+
 /**
  * Request context that is not part of the submitted fields.
  *
@@ -28,40 +30,25 @@ final class Context
     /**
      * Build the context from the current request superglobals.
      */
-    public static function fromGlobals(): self
+    public static function fromGlobals(?Config $config = null): self
     {
         /** @var array<string, mixed> $server */
         $server = $_SERVER;
 
-        return self::fromServer($server);
+        return self::fromServer($server, $config);
     }
 
     /**
      * Build the context from an explicit server array.
      *
+     * The client IP is REMOTE_ADDR; proxy headers are honoured only when the
+     * peer is in `ip.trusted_proxies` ({@see ClientIp::resolve()}).
+     *
      * @param array<string, mixed> $server
      */
-    public static function fromServer(array $server): self
+    public static function fromServer(array $server, ?Config $config = null): self
     {
-        $ip = '';
-        foreach (['HTTP_CF_CONNECTING_IP', 'HTTP_X_REAL_IP', 'REMOTE_ADDR'] as $key) {
-            if (isset($server[$key]) && \is_string($server[$key]) && trim($server[$key]) !== '') {
-                $ip = trim($server[$key]);
-                break;
-            }
-        }
-
-        // X-Forwarded-For: the left-most address is the client, but only trust it
-        // when the connecting peer is a local reverse proxy.
-        if (isset($server['HTTP_X_FORWARDED_FOR']) && \is_string($server['HTTP_X_FORWARDED_FOR'])) {
-            $remote = self::str($server, 'REMOTE_ADDR');
-            if (self::isLoopback($remote)) {
-                $first = trim(explode(',', $server['HTTP_X_FORWARDED_FOR'])[0]);
-                if (filter_var($first, FILTER_VALIDATE_IP) !== false) {
-                    $ip = $first;
-                }
-            }
-        }
+        $ip = ClientIp::resolve($server, $config);
 
         return new self(
             ip: $ip,
@@ -119,16 +106,5 @@ final class Context
             'page' => $this->page,
             'now' => $this->timestamp(),
         ];
-    }
-
-    private static function isLoopback(string $ip): bool
-    {
-        if ($ip === '') {
-            return false;
-        }
-
-        return $ip === '::1'
-            || str_starts_with($ip, '127.')
-            || str_starts_with($ip, '::ffff:127.');
     }
 }

@@ -251,7 +251,7 @@ final class SpamChecker
      */
     private function requestFromLegacy(array $fields, ?Context $context, string $formId): RequestData
     {
-        $context ??= Context::fromGlobals();
+        $context ??= Context::fromGlobals($this->config);
         $headers = [];
 
         if ($context->userAgent !== '') {

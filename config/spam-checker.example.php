@@ -17,10 +17,20 @@ return [
         'spam' => 60,
     ],
 
+    // Client IP resolution. Proxy headers (X-Forwarded-For, X-Real-IP,
+    // CF-Connecting-IP) are ignored unless REMOTE_ADDR is a trusted proxy.
+    // Empty list = safe default (REMOTE_ADDR is always the client).
+    'ip' => [
+        'trusted_proxies' => [],
+        // 'trusted_proxies' => ['127.0.0.1', '10.0.0.0/8'], // local nginx / private proxy
+    ],
+
     // Signed time trap. REQUIRED for the FormProtector->fields() helper.
     'time_trap' => [
         'enabled' => true,
-        // Use a long random string from the environment, never commit it.
+        // Generate a 64-character secret with bin2hex(random_bytes(32)) and keep
+        // it in the environment, never in the repository. Shorter than 16
+        // characters is a configuration error; shorter than 32 logs a warning.
         'secret' => getenv('SPAM_CHECKER_SECRET') ?: 'CHANGE-ME-at-least-16-random-characters',
         'min_seconds' => 2,
         'max_seconds' => 604800, // 7 days: cached pages stay usable
@@ -96,9 +106,16 @@ return [
         'pii' => false,
     ],
 
-    // HTTP bridge (public/check.php): require a shared key when exposed.
+    // HTTP bridge (public/check.php). The key is REQUIRED by default: without it
+    // the endpoint answers 503. Send it in the X-Spam-Checker-Key header.
+    // Generate 64 hex chars with bin2hex(random_bytes(32)); shorter than 32
+    // characters logs a warning. require_key=false is for trusted local use only.
     'endpoint' => [
         'key' => getenv('SPAM_CHECKER_KEY') ?: '',
+        'require_key' => true,
+        'max_body_bytes' => 65536,
+        'max_fields' => 100,
+        'rate_limit' => ['enabled' => true, 'max' => 30, 'window' => 60],
     ],
 
     // Per-form overrides. A form id is passed to SpamChecker::check().

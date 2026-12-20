@@ -126,7 +126,10 @@ final class GuardCoverageTest extends TempDirTestCase
 
     public function testEndpointRespondTooManyFields(): void
     {
-        $endpoint = new CheckEndpoint(new \FormSpamChecker\Config(['storage' => ['driver' => 'memory']]));
+        $endpoint = new CheckEndpoint(new \FormSpamChecker\Config([
+            'storage' => ['driver' => 'memory'],
+            'endpoint' => ['require_key' => false, 'rate_limit' => ['enabled' => false]],
+        ]));
         $fields = [];
         for ($i = 0; $i < 201; $i++) {
             $fields['f' . $i] = 'x';
@@ -134,7 +137,7 @@ final class GuardCoverageTest extends TempDirTestCase
 
         $response = $endpoint->respond('POST', [], (string) json_encode(['fields' => $fields]));
 
-        self::assertSame(500, $response['status']);
+        self::assertSame(400, $response['status']);
         self::assertStringContainsString('too many fields', $response['body']);
     }
 

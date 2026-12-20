@@ -302,15 +302,20 @@ final class ExtraCoverageV22Test extends TempDirTestCase
         self::assertFalse($verdict->isBlocked());
     }
 
-    public function testRequestDataTrustsForwardedForFromLoopback(): void
+    public function testRequestDataIgnoresForwardedForFromLoopbackUnlessTrusted(): void
     {
-        $request = RequestData::fromGlobals([
+        $server = [
             'REMOTE_ADDR' => '127.0.0.1',
             'HTTP_X_FORWARDED_FOR' => '203.0.113.44, 127.0.0.1',
             'REQUEST_METHOD' => 'POST',
             'REQUEST_URI' => '/',
-        ], ['name' => 'Иван'], 'contact');
+        ];
 
-        self::assertSame('203.0.113.44', $request->ip);
+        $untrusted = RequestData::fromGlobals($server, ['name' => 'Иван'], 'contact');
+        self::assertSame('127.0.0.1', $untrusted->ip, 'proxy headers are ignored without trusted_proxies');
+
+        $config = new \FormSpamChecker\Config(['ip' => ['trusted_proxies' => ['127.0.0.1']]]);
+        $trusted = RequestData::fromGlobals($server, ['name' => 'Иван'], 'contact', $config);
+        self::assertSame('203.0.113.44', $trusted->ip);
     }
 }

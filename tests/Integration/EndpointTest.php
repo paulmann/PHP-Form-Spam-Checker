@@ -81,7 +81,10 @@ final class EndpointTest extends TempDirTestCase
         self::assertTrue($endpoint->isAuthorized('secret-key'));
 
         $open = new CheckEndpoint(new Config());
-        self::assertTrue($open->isAuthorized(''));
+        self::assertFalse($open->isAuthorized(''), 'endpoint.key is required by default');
+
+        $explicitOpen = new CheckEndpoint(new Config(['endpoint' => ['require_key' => false]]));
+        self::assertTrue($explicitOpen->isAuthorized(''));
     }
 
     public function testHttpServerCleanAndRejectedRequests(): void
@@ -90,7 +93,7 @@ final class EndpointTest extends TempDirTestCase
         $port = random_int(18000, 18800);
         $log = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'spam-checker-server-' . $port . '.log';
         $configPath = $this->tempDir() . '/endpoint-config.json';
-        file_put_contents($configPath, '{"storage":{"driver":"memory"},"cache":{"driver":"memory"}}');
+        file_put_contents($configPath, '{"storage":{"driver":"memory"},"cache":{"driver":"memory"},"endpoint":{"require_key":false,"rate_limit":{"enabled":false}}}');
 
         $env = getenv();
         $env['SPAM_CHECKER_CONFIG'] = $configPath;

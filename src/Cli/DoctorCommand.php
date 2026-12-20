@@ -9,9 +9,11 @@ use FormSpamChecker\Behavioral\Honeypot;
 use FormSpamChecker\Config;
 use FormSpamChecker\Integration\RejectedStore;
 use FormSpamChecker\Integration\SiteConfig;
+use FormSpamChecker\Support\ClientIp;
 use FormSpamChecker\Support\FieldFilter;
 use FormSpamChecker\Support\LanguagePolicy;
 use FormSpamChecker\Support\PathAccess;
+use FormSpamChecker\Support\SecretStrength;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
@@ -353,6 +355,41 @@ final class DoctorCommand
         $checks = $this->checks($config, $policy);
         $paths = $this->paths($config, $canonical, $targetUser, $warnings);
 
+        $endpointExplicit = $isSiteConfig
+            ? isset($raw['config']) && \is_array($raw['config']) && \array_key_exists('endpoint', $raw['config'])
+            : \array_key_exists('endpoint', $values);
+        $endpointKey = trim($config->string('endpoint.key'));
+        $endpointRequireKey = $config->bool('endpoint.require_key', true);
+
+        if ($endpointExplicit && $endpointRequireKey && $endpointKey === '') {
+            $warnings[] = 'endpoint.key is empty while endpoint.require_key is true; the HTTP endpoint answers 503 (set endpoint.key or explicitly endpoint.require_key=false)';
+        }
+
+        $secrets = [
+            'time_trap.secret' => $config->string('time_trap.secret'),
+            'behavioral.honeypot.secret' => $config->string('behavioral.honeypot.secret'),
+            'behavioral.js_challenge.secret' => $config->string('behavioral.js_challenge.secret'),
+            'endpoint.key' => $endpointKey,
+        ];
+
+        foreach ($secrets as $secretName => $secretValue) {
+            if ($secretValue === '' || ($secretName === 'time_trap.secret' && mb_strlen($secretValue) < 16)) {
+                continue;
+            }
+
+            $weak = SecretStrength::warning($secretName, $secretValue);
+
+            if ($weak !== null) {
+                $warnings[] = $weak;
+            }
+        }
+
+        $notices = [];
+
+        if (ClientIp::trustedProxies($config) === []) {
+            $notices[] = 'ip.trusted_proxies is empty: X-Forwarded-For, X-Real-IP and CF-Connecting-IP headers are ignored (set ip.trusted_proxies when the site sits behind a reverse proxy)';
+        }
+
         return [
             'ok' => false,
             'exit_code' => self::EXIT_OK,
@@ -367,6 +404,20 @@ final class DoctorCommand
             'skip' => $skip,
             'aliases' => $aliases,
             'redirect' => $redirect,
+            'endpoint' => [
+                'key_set' => $endpointKey !== '',
+                'require_key' => $endpointRequireKey,
+                'max_body_bytes' => $config->int('endpoint.max_body_bytes', 65536),
+                'max_fields' => $config->int('endpoint.max_fields', 100),
+                'rate_limit' => [
+                    'enabled' => $config->bool('endpoint.rate_limit.enabled', true),
+                    'max' => $config->int('endpoint.rate_limit.max', 30),
+                    'window' => $config->int('endpoint.rate_limit.window', 60),
+                ],
+            ],
+            'ip' => [
+                'trusted_proxies' => ClientIp::trustedProxies($config),
+            ],
             'waf' => [
                 'enabled' => $wafEnabled,
                 'mode' => $wafMode,
@@ -378,6 +429,7 @@ final class DoctorCommand
             'language' => $policy->toArray() + ['warnings' => $policy->warnings],
             'paths' => $paths,
             'warnings' => $warnings,
+            'notices' => $notices,
             'errors' => [],
         ];
     }
@@ -629,6 +681,10 @@ final class DoctorCommand
             'autoban.window' => [1, 31_536_000],
             'autoban.ttl' => [1, 31_536_000],
             'fail2ban.min_score' => [0, 100],
+            'endpoint.max_body_bytes' => [1024, 10_485_760],
+            'endpoint.max_fields' => [1, 1000],
+            'endpoint.rate_limit.max' => [1, 100_000],
+            'endpoint.rate_limit.window' => [1, 86_400],
         ];
 
         foreach ($intRanges as $path => [$min, $max]) {
@@ -654,11 +710,6 @@ final class DoctorCommand
 
         if ($config->bool('time_trap.enabled', false) && mb_strlen($config->string('time_trap.secret')) < 16) {
             $warnings[] = 'time_trap.enabled is true but time_trap.secret is shorter than 16 characters (the check errors and fails open)';
-        }
-
-        $honeypotSecret = (new Honeypot($config))->secret();
-        if ($config->bool('behavioral.honeypot.dynamic', true) && $honeypotSecret !== '' && mb_strlen($honeypotSecret) < Honeypot::SECRET_MIN_LENGTH) {
-            $warnings[] = 'behavioral.honeypot.secret is shorter than 16 characters (the shared time_trap.secret is used when it is empty)';
         }
     }
 
@@ -824,6 +875,26 @@ final class DoctorCommand
             self::intOf($waf['max_body_bytes'] ?? null, 1048576),
         );
 
+        if (\is_array($report['endpoint'] ?? null)) {
+            $endpointInfo = $report['endpoint'];
+            $rate = \is_array($endpointInfo['rate_limit'] ?? null) ? $endpointInfo['rate_limit'] : [];
+            $lines[] = \sprintf(
+                'endpoint: key %s, require_key %s, max_body_bytes %d, max_fields %d, rate_limit %s %d/%d s',
+                ($endpointInfo['key_set'] ?? false) === true ? 'set' : 'missing',
+                ($endpointInfo['require_key'] ?? true) === true ? 'yes' : 'no',
+                self::intOf($endpointInfo['max_body_bytes'] ?? null, 65536),
+                self::intOf($endpointInfo['max_fields'] ?? null, 100),
+                ($rate['enabled'] ?? true) === true ? 'on' : 'off',
+                self::intOf($rate['max'] ?? null, 30),
+                self::intOf($rate['window'] ?? null, 60),
+            );
+        }
+
+        if (\is_array($report['ip'] ?? null)) {
+            $proxies = self::stringList($report['ip']['trusted_proxies'] ?? []);
+            $lines[] = 'ip:       trusted_proxies ' . ($proxies === [] ? '(none — proxy headers ignored)' : implode(', ', $proxies));
+        }
+
         if (\is_array($report['redirect'])) {
             $redirect = $report['redirect'];
             $flag = self::text($redirect['flag'] ?? '');
@@ -925,6 +996,15 @@ final class DoctorCommand
             $lines[] = 'warnings:';
             foreach ($warnings as $warning) {
                 $lines[] = '  - ' . $warning;
+            }
+        }
+
+        $notices = \is_array($report['notices'] ?? null) ? self::stringList($report['notices']) : [];
+
+        if ($notices !== []) {
+            $lines[] = 'notes:';
+            foreach ($notices as $notice) {
+                $lines[] = '  - ' . $notice;
             }
         }
 
