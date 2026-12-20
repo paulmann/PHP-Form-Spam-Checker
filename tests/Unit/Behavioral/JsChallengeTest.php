@@ -28,14 +28,85 @@ final class JsChallengeTest extends TestCase
         self::assertCount(2, explode('.', $issued['token']));
     }
 
-    public function testIssueIsDeterministicForChallengeButNotToken(): void
+    public function testIssueDerivesTheChallengeFromThePerTokenNonce(): void
     {
         $challenge = new JsChallenge($this->config());
         $first = $challenge->issue('contact', self::NOW);
         $second = $challenge->issue('contact', self::NOW);
 
-        self::assertSame($first['challenge'], $second['challenge']);
         self::assertNotSame($first['token'], $second['token']);
+
+        $firstPayload = $this->decodePayload($first['token']);
+        $secondPayload = $this->decodePayload($second['token']);
+
+        self::assertSame(2, $firstPayload['v'], 'new tokens are version 2');
+        self::assertMatchesRegularExpression('/^[0-9a-f]{16}$/', (string) $firstPayload['n']);
+        self::assertNotSame($firstPayload['n'], $secondPayload['n'], 'every token carries its own nonce');
+        self::assertSame($first['challenge'], $firstPayload['c']);
+
+        $expected = (int) hexdec(substr(hash_hmac(
+            'sha256',
+            'challenge|v2|contact|' . self::NOW . '|' . $firstPayload['n'],
+            self::SECRET,
+        ), 0, 4)) % 9 + 1;
+        self::assertSame($expected, $firstPayload['c'], 'the challenge depends on form, timestamp and nonce');
+    }
+
+    public function testLegacyVersionOneTokenStaysVerifiable(): void
+    {
+        $challenge = new JsChallenge($this->config());
+        $payload = (string) json_encode([
+            'v' => 1,
+            'f' => 'contact',
+            't' => self::NOW,
+            'c' => 5,
+            'n' => bin2hex(random_bytes(8)),
+        ]);
+        $encoded = rtrim(strtr(base64_encode($payload), '+/', '-_'), '=');
+        $signature = rtrim(strtr(base64_encode(hash_hmac('sha256', $encoded, self::SECRET, true)), '+/', '-_'), '=');
+
+        $data = new RequestData([
+            '_js' => $challenge->expectedAnswer(5),
+            '_js_token' => $encoded . '.' . $signature,
+        ], now: self::NOW);
+
+        self::assertTrue($challenge->verify($data, 'contact'), 'v1 tokens from 2.5.0 remain valid until they expire');
+    }
+
+    public function testVersionTwoTokenWithMalformedNonceIsRejected(): void
+    {
+        $challenge = new JsChallenge($this->config());
+        $payload = (string) json_encode([
+            'v' => 2,
+            'f' => 'contact',
+            't' => self::NOW,
+            'c' => 5,
+            'n' => 'not-hex',
+        ]);
+        $encoded = rtrim(strtr(base64_encode($payload), '+/', '-_'), '=');
+        $signature = rtrim(strtr(base64_encode(hash_hmac('sha256', $encoded, self::SECRET, true)), '+/', '-_'), '=');
+
+        $data = new RequestData([
+            '_js' => $challenge->expectedAnswer(5),
+            '_js_token' => $encoded . '.' . $signature,
+        ], now: self::NOW);
+
+        self::assertFalse($challenge->verify($data, 'contact'));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function decodePayload(string $token): array
+    {
+        $encoded = explode('.', $token)[0];
+        $decoded = base64_decode(strtr($encoded, '-_', '+/') . str_repeat('=', (4 - \strlen($encoded) % 4) % 4), true);
+        self::assertIsString($decoded);
+        $data = json_decode($decoded, true);
+        self::assertIsArray($data);
+
+        /** @var array<string, mixed> $data */
+        return $data;
     }
 
     public function testExpectedAnswerFormula(): void

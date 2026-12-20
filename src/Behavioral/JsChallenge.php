@@ -7,6 +7,7 @@ namespace FormSpamChecker\Behavioral;
 use FormSpamChecker\Config;
 use FormSpamChecker\Data\RequestData;
 use FormSpamChecker\Exception\InvalidConfigException;
+use FormSpamChecker\Support\SecretStrength;
 use JsonException;
 use NoDiscard;
 
@@ -15,10 +16,13 @@ use NoDiscard;
  *
  * The server issues a signed token that carries a small numeric challenge:
  *
- *     base64url(json{"v":1,"f":formId,"t":unixTime,"c":challenge,"n":nonce})
+ *     base64url(json{"v":2,"f":formId,"t":unixTime,"c":challenge,"n":nonce})
  *     . "." . base64url(HMAC-SHA-256(payload))
  *
- * The inline script decodes the challenge from the token (the payload is public,
+ * Since 2.6.0 (token version 2) the challenge is derived from HMAC(secret,
+ * formId | timestamp | nonce), so every token carries its own value; version 1
+ * tokens issued by 2.5.0 stay verifiable until their max age expires. The
+ * inline script decodes the challenge from the token (the payload is public,
  * the signature is not), computes the answer `challenge * 7 + 3` and writes it
  * into the hidden answer field. A bot that does not execute JavaScript submits
  * an empty or stale answer and is only ever *suspicious* — this check never
@@ -36,7 +40,8 @@ use NoDiscard;
  */
 final readonly class JsChallenge
 {
-    public const TOKEN_VERSION = 1;
+    public const TOKEN_VERSION = 2;
+    public const LEGACY_TOKEN_VERSION = 1;
     public const SECRET_MIN_LENGTH = 16;
     public const DEFAULT_MAX_AGE = 86400;
 
@@ -54,6 +59,8 @@ final readonly class JsChallenge
             // A shared deployment secret is a reasonable default; the time trap
             // already requires it to be strong.
             $secret = $this->config->string('time_trap.secret');
+        } else {
+            SecretStrength::warnOnce('behavioral.js_challenge.secret', $secret);
         }
 
         $this->secret = $secret;
@@ -113,14 +120,15 @@ final readonly class JsChallenge
         }
 
         $timestamp = $now ?? time();
-        $challenge = $this->challengeFor($formId, $timestamp);
+        $nonce = bin2hex(random_bytes(8));
+        $challenge = $this->challengeFor($formId, $timestamp, $nonce);
 
         $payload = json_encode([
             'v' => self::TOKEN_VERSION,
             'f' => $formId,
             't' => $timestamp,
             'c' => $challenge,
-            'n' => bin2hex(random_bytes(8)),
+            'n' => $nonce,
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
         $encoded = self::base64UrlEncode($payload);
@@ -236,15 +244,15 @@ final readonly class JsChallenge
             JS, $replacements);
     }
 
-    private function challengeFor(string $formId, int $timestamp): int
+    private function challengeFor(string $formId, int $timestamp, string $nonce): int
     {
-        $digest = hash_hmac('sha256', 'challenge|' . $formId . '|' . $timestamp, $this->secret);
+        $digest = hash_hmac('sha256', 'challenge|v2|' . $formId . '|' . $timestamp . '|' . $nonce, $this->secret);
 
         return (hexdec(substr($digest, 0, 4)) % 9) + 1;
     }
 
     /**
-     * @return array{v: int, f: string, t: int, c: int}|null
+     * @return array{v: int, f: string, t: int, c: int, n: string}|null
      */
     private function decodeToken(string $token, string $formId): ?array
     {
@@ -275,7 +283,7 @@ final readonly class JsChallenge
             return null;
         }
 
-        if (!\is_array($data) || ($data['v'] ?? null) !== self::TOKEN_VERSION) {
+        if (!\is_array($data) || !\in_array($data['v'] ?? null, [self::LEGACY_TOKEN_VERSION, self::TOKEN_VERSION], true)) {
             return null;
         }
 
@@ -283,11 +291,21 @@ final readonly class JsChallenge
             return null;
         }
 
+        $version = $data['v'];
+
+        if ($version === self::TOKEN_VERSION) {
+            $nonce = $data['n'] ?? null;
+
+            if (!\is_string($nonce) || preg_match('/^[0-9a-f]{16}$/', $nonce) !== 1) {
+                return null;
+            }
+        }
+
         if (!hash_equals($formId, $data['f'])) {
             return null;
         }
 
-        return ['v' => self::TOKEN_VERSION, 'f' => $data['f'], 't' => $data['t'], 'c' => $data['c']];
+        return ['v' => $version, 'f' => $data['f'], 't' => $data['t'], 'c' => $data['c'], 'n' => \is_string($data['n'] ?? null) ? $data['n'] : ''];
     }
 
     private function sign(string $encodedPayload): string
