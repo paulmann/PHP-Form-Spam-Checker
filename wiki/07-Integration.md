@@ -224,15 +224,20 @@ curl -s -X POST https://example.ru/check.php \
 ```
 
 Response: `{"form":"contact","status":"clean","score":0,"reasons":[],"checks":[...]}`; status codes
-400 for invalid JSON, 403 for a wrong key, 405 for non-POST, 413 for a body over
-`endpoint.max_body_bytes` (262144 bytes) and 500 for a checker error. The endpoint does not echo
-submitted fields back and compares the key in constant time. The shared key is `endpoint.key`;
-`SPAM_CHECKER_KEY` is the convention used by the shipped example, and the endpoint reads its
-configuration path from `SPAM_CHECKER_CONFIG` (`docs/CONFIG.md`, Environment variables).
+400 for invalid JSON or too many fields, 403 for a wrong key, 405 for non-POST, 413 for a body over
+`endpoint.max_body_bytes` (65536 bytes), 429 for the per-IP rate limit (with `Retry-After`), 500 for
+a checker error (generic message; details in the log) and 503 when `endpoint.key` is empty. The
+endpoint does not echo submitted fields back and compares the key in constant time. The shared key
+is `endpoint.key` and is required by default (`endpoint.require_key = true`): set a 64-hex key from
+`bin2hex(random_bytes(32))`, or explicitly set `require_key = false` for a trusted local-only
+endpoint. The per-IP limit (`endpoint.rate_limit`, 30 requests per 60 s) runs before authentication;
+the body is capped at 64 KiB and fields at 100. `SPAM_CHECKER_KEY` is the convention used by the
+shipped example, and the endpoint reads its configuration path from `SPAM_CHECKER_CONFIG`
+(`docs/CONFIG.md`, Environment variables).
 
-Keep the endpoint on an internal interface or localhost: it is safe there because it is
-stateless, not because it authenticates the caller beyond the shared key (`docs/INTEGRATION.md`,
-section 5).
+Keep the endpoint on an internal interface or localhost. Client IP resolution honours
+`X-Forwarded-For` / `X-Real-IP` / `CF-Connecting-IP` only when `REMOTE_ADDR` is listed in
+`ip.trusted_proxies` (`docs/CONFIG.md`).
 
 ## Static HTML form with the shared guard (2.4)
 

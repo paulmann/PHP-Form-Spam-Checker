@@ -18,8 +18,8 @@ check or rule fails open.
 ## Download
 
 ```bash
-composer require paulmann/php-form-spam-checker:2.5.0
-git clone --depth 1 --branch v2.5.0 https://github.com/paulmann/PHP-Form-Spam-Checker.git
+composer require paulmann/php-form-spam-checker:2.6.0
+git clone --depth 1 --branch v2.6.0 https://github.com/paulmann/PHP-Form-Spam-Checker.git
 ```
 
 The first form is the fixed version; the clone adds tests, examples and docs.
@@ -48,6 +48,9 @@ contract change: stop and report instead of adapting silently.
 |---|---|
 | No prompts: every bridge reads flags, `--stdin` or a base64 argument | the session is non-interactive |
 | Secrets from `getenv()` only | a key on the command line is in the process list and shell history |
+| Generate secrets with `bin2hex(random_bytes(32))` (64 hex) | <32 chars warns in doctor and logs; <16 is a config error |
+| Never trust proxy headers by default | set `ip.trusted_proxies` only to your own proxy IPs/CIDRs |
+| `endpoint.key` is required by default | empty key → 503; `require_key=false` only for local dev |
 | Always pass `--config=` or `SPAM_CHECKER_CONFIG` | a missing config silently runs on defaults, and a missing secret disables behavioural checks |
 | Read "empty" correctly | `uncertain` means "not checked" (network off or failed), not "clean" |
 

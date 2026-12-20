@@ -1,4 +1,4 @@
-# PHP Form Spam Checker 2.5.0
+# PHP Form Spam Checker 2.6.0
 
 > **阅读语言：** [English](README.md) · [Русский](README.ru.md) · [Español](README.es.md) · [Deutsch](README.de.md) · 中文 · [हिन्दी](README.hi.md)
 
@@ -17,8 +17,8 @@
 
 [**Wiki**](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) · [**文档**](https://github.com/paulmann/PHP-Form-Spam-Checker/tree/main/docs) · [**发布**](https://github.com/paulmann/PHP-Form-Spam-Checker/releases) · [**更新日志**](CHANGELOG.md) · [**问题**](https://github.com/paulmann/PHP-Form-Spam-Checker/issues) · [**安全**](SECURITY.md) · [**面向 Agent**](AGENTS.md) · [**俄语版**](README.ru.md)
 
-> **文档状态。** 本 README 中的统计数字取自 2026-12-19 的仓库树
-> （版本 2.5.0）；每个数字旁边都注明了生成它的命令。长篇指南位于
+> **文档状态。** 本 README 中的统计数字取自 2026-12-20 的仓库树
+> （版本 2.6.0）；每个数字旁边都注明了生成它的命令。长篇指南位于
 > [Wiki](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) 和 `docs/`；
 > 面向 Agent 的非交互式契约见 [`AGENTS.md`](AGENTS.md)。
 
@@ -26,6 +26,7 @@
 
 ## 目录
 
+- [2.6.0 有哪些变化](#260-有哪些变化)
 - [2.5.0 有哪些变化](#250-有哪些变化)
 - [2.4.0 有哪些变化](#240-有哪些变化)
 - [2.3.0 有哪些变化](#230-有哪些变化)
@@ -56,6 +57,18 @@
 - [许可证](#许可证)
 
 ---
+
+## 2.6.0 有哪些变化
+
+2.6.0 是安全版本：HTTP 桥接默认失败关闭，客户端 IP 无法再通过代理头伪造，弱密钥会被报告，JS 挑战绑定 nonce。
+
+- **端点默认关闭。** `endpoint.require_key`（默认 `true`）使 `public/check.php` 在 `endpoint.key` 为空时返回 `503`；请用 `bin2hex(random_bytes(32))` 生成 64 位十六进制密钥，或仅对受信任的本地端点显式设置 `require_key = false`。新增按 IP 限流（`endpoint.rate_limit`，默认 30 次 / 60 秒，在认证前检查，`429` + `Retry-After`），请求体上限 64 KiB、100 个字段、50 个上下文字段头。
+- **仅信任代理。** 只有当 `REMOTE_ADDR` 在 `ip.trusted_proxies`（支持 IPv4/IPv6 CIDR）中时，才读取 `X-Forwarded-For`、`X-Real-IP`、`CF-Connecting-IP`。列表为空 = 始终以 `REMOTE_ADDR` 作为客户端。
+- **密钥强度。** 少于 32 个字符的密钥以及 `CHANGE-ME` 占位符会被 `bin/spam-doctor` 和 `error_log()` 报告；请用 `bin2hex(random_bytes(32))` 生成。
+- **JS 挑战 v2。** 挑战值由 `formId|timestamp|nonce` 派生；版本 1 令牌在过期前仍然有效。
+- **加固。** 内部错误细节只写入日志（通用 500），无效 JSON → 通用 400，`JSON_INVALID_UTF8_SUBSTITUTE`，PHP 要求提升到 8.5.14。
+
+参见 [CHANGELOG.md](CHANGELOG.md) 和 [SECURITY.md](SECURITY.md)。
 
 ## 2.5.0 有哪些变化
 
@@ -267,22 +280,22 @@ flowchart TD
 
 ## 数字一览
 
-数字取自 2026-12-19、提交 `d57453a` 的仓库树；每项数字都注明了生成它的命令。
+数字取自 2026-12-20、提交 `304b0e5` 的仓库树；每项数字都注明了生成它的命令。
 
 | 维度 | 数量 | 统计来源 |
 |---|---|---|
-| PHP 源文件 / 行数 | 102 / 15,386 | `find src -name '*.php'` 以及 `src/` 上的 `wc -l` |
+| PHP 源文件 / 行数 | 104 / 15,774 | `find src -name '*.php'` 以及 `src/` 上的 `wc -l` |
 | 流水线检查 | 20 | `src/Check/` 下的文件数减去 `SpamCheckInterface.php` |
 | WAF 规则 | 9 | `src/Waf/Rules/` 下的文件数 |
-| 测试方法 | 704 | `tests/` 下 `public function test` 声明数 |
-| 测试套件 | 708 个测试 / 2,952 条断言 | 2026-12-19 运行 `php vendor/bin/phpunit`（PHPUnit 13.4.5） |
+| 测试方法 | 721 | `tests/` 下 `public function test` 声明数 |
+| 测试套件 | 725 个测试 / 3,042 条断言 | 2026-12-20 运行 `php vendor/bin/phpunit`（PHPUnit 13.4.5） |
 | 英文文档页 | 7 | `docs/*.md`，不含 `*.ru.md` |
 | 运行时 Composer 依赖 | 0 | `composer.json` 中的 `require`（仅 PHP 扩展） |
-| 支持的 PHP | 8.5+ | `composer.json` 的 `require.php`；CI 矩阵 `8.5.12` 和 `8.5` |
+| 支持的 PHP | 8.5.14+ | `composer.json` 的 `require.php`；CI 矩阵 `8.5.14` |
 
 ## 环境要求
 
-- PHP **8.5**（`>=8.5`；CI 运行 8.5.12 和 8.5）
+- PHP **8.5.14**（`>=8.5.14`；CI 运行 8.5.14）
 - `ext-mbstring`、`ext-json`；仅在使用内置 HTTP 客户端（AbuseIPDB）时才需要 `ext-curl`
 - 运行时无 Composer 依赖
 
@@ -561,7 +574,7 @@ php bin/spam-train --config=/etc/spam.php --reset
 | WAF 即插即用 | `require '…/integrations/waf.php'`，模式 `off`/`monitor`/`block` |
 | 非 PHP（表单） | `php bin/spam-check --config=… --form=… --base64=…`，退出码 `0/1/2/3` |
 | 非 PHP（WAF） | `php bin/waf-check --config=… --json=…`，退出码 `0` 放行 / `2` 拦截 / `3` 错误 |
-| HTTP 服务 | `public/check.php`，POST JSON，可选 `X-Spam-Checker-Key` |
+| HTTP 服务 | `public/check.php`，POST JSON，必填 `X-Spam-Checker-Key`（除非 `endpoint.require_key=false`） |
 
 服务器布局、守卫上线与 Node 桥接：[docs/INTEGRATION.md](docs/INTEGRATION.md)
 （[俄语版](docs/INTEGRATION.ru.md)）。Node 示例：
@@ -595,7 +608,7 @@ php bin/spam-train --config=/etc/spam.php --reset
 
 ## 质量门槛
 
-以下检查全部在 CI（`.github/workflows/ci.yml`）中针对 PHP 8.5.12 和 8.5
+以下检查全部在 CI（`.github/workflows/ci.yml`）中针对 PHP 8.5.14
 运行，并会阻止合并：
 
 ```bash

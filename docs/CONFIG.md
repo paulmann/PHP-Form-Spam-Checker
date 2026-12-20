@@ -21,6 +21,8 @@ upgrades.
 - [Fail2Ban and auto-ban (2.1)](#fail2ban-and-auto-ban-21)
 - [Language rules (`language.*`)](#language-rules-language)
 - [Honeypot, traps and autofill (2.5.0)](#honeypot-traps-and-autofill-250)
+- [Client IP and trusted proxies (2.6.0)](#client-ip-and-trusted-proxies-260)
+- [HTTP endpoint security (2.6.0)](#http-endpoint-security-260)
 - [Registry of rejected forms (2.2)](#registry-of-rejected-forms-22)
 
 ## Accessing configuration in code
@@ -52,6 +54,12 @@ guards therefore read the same file.
     'thresholds' => [
         'suspicious' => 30,    // capped score sum at which the verdict is "suspicious"
         'spam' => 60,          // ... and "spam"; any hard SPAM check wins regardless
+    ],
+
+    // --------------------------------------------------------------- client IP
+    // Proxy headers are ignored unless REMOTE_ADDR is a trusted proxy.
+    'ip' => [
+        'trusted_proxies' => [],   // IPs / CIDR ranges; empty = REMOTE_ADDR is the client
     ],
 
     // ------------------------------------------------------------------ input
@@ -302,8 +310,15 @@ guards therefore read the same file.
         'store_headers_secrets' => false,// keep Cookie/Authorization (never replayed)
     ],
     'endpoint' => [
-        'key' => '',                 // shared key for the HTTP bridge
-        'max_body_bytes' => 262144,
+        'key' => '',                 // shared key (X-Spam-Checker-Key); 64 hex from random_bytes(32)
+        'require_key' => true,       // fail closed: no key -> 503 (set false only for local dev)
+        'max_body_bytes' => 65536,   // 64 KiB
+        'max_fields' => 100,
+        'rate_limit' => [
+            'enabled' => true,
+            'max' => 30,             // requests per window per client IP, checked before the key
+            'window' => 60,          // seconds; 429 + Retry-After when exceeded
+        ],
     ],
 
     // --------------------------------------------------------------- per form
@@ -641,6 +656,42 @@ honeypot fields with the visitor's e-mail, and the submission was rejected as
 For a static `index.html` (no PHP-rendered fields) keep
 `behavioral.honeypot.dynamic = false`, use a neutral hidden field name — avoid
 `website` — and rely on the autofill guard for the rest.
+
+## Client IP and trusted proxies (2.6.0)
+
+Proxy headers (`X-Forwarded-For`, `X-Real-IP`, `CF-Connecting-IP`) are sent by the
+client and are therefore untrusted unless the request came from your own reverse
+proxy. They are **ignored by default**: the client IP is `REMOTE_ADDR`. List the
+proxy addresses or CIDR ranges in `ip.trusted_proxies` (IPv4 or IPv6; a single
+string is accepted; `waf.trusted_proxies` works as an alias when the main list
+is empty). Only when `REMOTE_ADDR` matches that list is the first valid header
+address used: `CF-Connecting-IP`, then `X-Real-IP`, then the first valid
+non-empty `X-Forwarded-For` entry. Malformed entries are ignored.
+
+```php
+'ip' => ['trusted_proxies' => ['127.0.0.1', '10.0.0.0/8']], // local nginx / cloudflare ranges
+```
+
+The resolver is used by `Context::fromServer()`, `RequestData::fromGlobals()`,
+`WafRequest::fromGlobals()` (the WAF), both guards and the endpoint rate limiter.
+If your site sits behind a proxy and the list is empty, every request is
+attributed to the proxy address and a spoofed `X-Forwarded-For` can no longer
+reach rate limits, auto-ban or Fail2Ban logs. `bin/spam-doctor` prints a note
+while the list is empty.
+
+## HTTP endpoint security (2.6.0)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `endpoint.key` | `''` | shared key sent in `X-Spam-Checker-Key`, compared with `hash_equals`; generate 64 hex chars with `bin2hex(random_bytes(32))` |
+| `endpoint.require_key` | `true` | fail closed: with an empty key every request gets `503` and an `error_log()` line; `false` keeps the legacy open endpoint and logs a warning (trusted local use only) |
+| `endpoint.max_body_bytes` | `65536` | request body cap (was 256 KiB before 2.6.0) |
+| `endpoint.max_fields` | `100` | field count cap (was 200 before 2.6.0); context headers are capped at 50 entries of 8 KiB |
+| `endpoint.rate_limit.enabled` | `true` | per-IP limiter for the HTTP bridge |
+| `endpoint.rate_limit.max` / `window` | `30` / `60` | requests per window per client IP; checked before authentication; `429` with `Retry-After` |
+
+A storage failure disables the limiter fail-open and is logged; internal errors
+return a generic `internal error` envelope while details stay in `error_log()`.
 
 ## Registry of rejected forms (2.2)
 

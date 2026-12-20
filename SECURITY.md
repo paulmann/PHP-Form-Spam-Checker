@@ -4,9 +4,9 @@
 
 | Version | Supported |
 |---|---|
-| `2.1.x` | yes |
-| `2.0.x` | security fixes only |
-| `1.x` | no — upgrade to 2.1 |
+| `2.6.x` | yes |
+| `2.5.x` | security fixes only |
+| `2.4.x` and older | no — upgrade to 2.6 |
 
 ## Reporting a vulnerability
 
@@ -44,15 +44,62 @@ in 2.0:
 
 - The time-trap token is HMAC-SHA-256 over a canonical payload, base64url
   encoded, compared with `hash_equals`, and bound to the form id.
-- The JS challenge token is the same construction plus a numeric challenge; the
-  answer is not a secret (the client must compute it), the signature prevents
-  tokens being minted for another form or time.
-- Secrets must be at least 16 characters (the time trap recommends 32+ random
-  characters), stored outside the web root and never committed. A short secret
-  is a configuration error that fails open — never a silently weak token.
+- The JS challenge token is the same construction plus a numeric challenge; since
+  2.6.0 (token version 2) the challenge is derived from
+  `HMAC(secret, formId | timestamp | nonce)`, so every token carries its own
+  nonce-bound value; version 1 tokens stay verifiable until their `max_age`
+  expires. The answer is not a secret (the client must compute it), the
+  signature prevents tokens being minted for another form or time.
+- Secrets must be at least 16 characters (the hard minimum the token code
+  accepts). Since 2.6.0 anything shorter than 32 characters logs a warning in
+  `bin/spam-doctor` and `error_log()`, and the example placeholder `CHANGE-ME`
+  is called out explicitly. Recommended: 64 hex characters from
+  `bin2hex(random_bytes(32))`, stored outside the web root and never committed.
+  A secret shorter than 16 characters is a configuration error that fails open —
+  never a silently weak token. A weak secret lets an attacker who observes one
+  token forge tokens for other forms or times, or predict dynamic honeypot names.
 - Dynamic honeypot names use
   `HMAC-SHA-256(secret, formId|hourBucket)`; the current and previous hour are
   accepted.
+
+### Client IP and trusted proxies (2.6.0)
+
+- Proxy headers (`X-Forwarded-For`, `X-Real-IP`, `CF-Connecting-IP`) are
+  attacker-controlled: any client can send them. They are **ignored by default**
+  and the client IP is always `REMOTE_ADDR`.
+- Only when `REMOTE_ADDR` matches an entry of `ip.trusted_proxies` (an IP or
+  CIDR range, IPv4 or IPv6; `waf.trusted_proxies` is accepted as an alias when
+  the main list is empty) does the resolver take the first valid header
+  address: `CF-Connecting-IP`, then `X-Real-IP`, then the first valid,
+  non-empty entry of `X-Forwarded-For`. Malformed entries are ignored.
+- This applies to `Context::fromServer()`, `RequestData::fromGlobals()`, the WAF
+  (`WafRequest::fromGlobals()`), `FormGuard`/`WafGuard` and the endpoint rate
+  limiter. A site behind nginx on localhost or behind Cloudflare must list its
+  proxy addresses, otherwise every request is attributed to the proxy and a
+  spoofed `X-Forwarded-For` can no longer poison rate limits, auto-ban or
+  Fail2Ban logs. `bin/spam-doctor` prints a note when the list is empty.
+
+### HTTP endpoint (public/check.php, 2.6.0)
+
+- **The API key is required by default.** With `endpoint.require_key = true`
+  (default) and an empty `endpoint.key`, every request is refused with
+  `503` and an `error_log()` entry — fail closed, not open. Set `endpoint.key`
+  (64 hex characters from `bin2hex(random_bytes(32))`, sent in
+  `X-Spam-Checker-Key`, compared with `hash_equals`) or explicitly set
+  `endpoint.require_key = false` for a trusted local-only endpoint (a warning
+  is logged).
+- A per-IP rate limit (`endpoint.rate_limit`, default 30 requests per 60 s)
+  runs **before** authentication and answers `429` with `Retry-After`, so a key
+  brute-force attempt is throttled too. A storage failure disables the limiter
+  fail-open and is logged.
+- Input caps: `endpoint.max_body_bytes` (64 KiB, was 256 KiB), `endpoint.max_fields`
+  (100, was 200), at most 50 context headers of 8 KiB each.
+- Internal error details (paths, exception messages) stay in the server log;
+  the client receives `{"status":"error","error":"internal error"}` and invalid
+  JSON gets a generic message. Responses are encoded with
+  `JSON_INVALID_UTF8_SUBSTITUTE` so malformed input cannot crash the serializer.
+- The endpoint should still sit on an internal interface or behind the web
+  server's access control; the key and the rate limit are defence in depth.
 
 ### Network egress
 
@@ -86,6 +133,10 @@ explicitly; nothing loads them in the default runtime path.
 
 Rules:
 
+- generate every HMAC secret and API key with `bin2hex(random_bytes(32))`
+  (64 hex characters). Secrets shorter than 32 characters log a warning in
+  `bin/spam-doctor` and `error_log()`; shorter than 16 characters is a
+  configuration error; `endpoint.key` is mandatory by default (503 without it);
 - read secrets from the environment (`getenv()` in the config file) or from a
   PHP-FPM pool `env[…]` directive; never commit them;
 - the CLI bridges accept `--config=` and `SPAM_CHECKER_CONFIG`, and the site
@@ -135,8 +186,10 @@ Rules:
 ### Denial of service
 
 - `length.max` / `length.hard_max` cap inspected field sizes.
-- `endpoint.max_body_bytes` (default 256 KiB) caps the HTTP bridge body; the WAF
-  caps its own body at `waf.max_body_bytes`.
+- `endpoint.max_body_bytes` (default 64 KiB since 2.6.0) caps the HTTP bridge
+  body, `endpoint.max_fields` (100) caps the field count and the per-IP
+  `endpoint.rate_limit` (30 / 60 s) bounds request volume; the WAF caps its own
+  body at `waf.max_body_bytes`.
 - AbuseIPDB has a per-IP cache, an HTTP timeout (`abuseipdb.timeout`, default
   2 s), a `429` back-off without in-process retries, and a circuit breaker
   (3 consecutive failures → 5 min open) so a slow API cannot pin PHP workers.

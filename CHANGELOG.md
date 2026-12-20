@@ -6,6 +6,85 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-20
+
+### Added
+
+- **Per-IP rate limit for the HTTP bridge (`endpoint.rate_limit`, default
+  `enabled`, 30 requests per 60 s).** Checked before authentication, so a key
+  brute-force attempt is throttled as well: `429` with a `Retry-After` header.
+  The counter is kept in the configured storage under
+  `endpoint-rate:<sha256(ip)>`; a storage failure disables the limiter
+  fail-open and is logged. Each client IP has its own bucket.
+- **Trusted-proxy aware client IP resolution** (`Support\ClientIp::resolve()`,
+  `ip.trusted_proxies`, IPv4 and IPv6 CIDR ranges, `waf.trusted_proxies`
+  accepted as an alias). When `REMOTE_ADDR` matches a trusted proxy the first
+  valid header is used — `CF-Connecting-IP`, then `X-Real-IP`, then the first
+  valid entry of `X-Forwarded-For`.
+- **`endpoint.require_key`** (default `true`): the HTTP endpoint is fail-closed.
+  With an empty `endpoint.key` every request gets `503` and one `error_log()`
+  line. Set `endpoint.require_key = false` to keep the legacy unauthenticated
+  endpoint for trusted local use (a warning is logged once).
+- **`endpoint.max_fields`** (default `100`, accepted range 1–1000) and context
+  header caps: at most 50 headers, name up to 100 bytes, value up to 8192
+  bytes.
+- **`Support\SecretStrength`**: `warning()` / `warnOnce()` report secrets shorter
+  than 32 characters and the `CHANGE-ME` placeholder, recommending
+  `bin2hex(random_bytes(32))`. Wired into `CheckEndpoint`, `Honeypot`,
+  `JsChallenge`, `Config::secret()` and `bin/spam-doctor`.
+- `bin/spam-doctor` prints an `endpoint:` line, an `ip: trusted_proxies` line
+  and a `notes:` block (for example when `ip.trusted_proxies` is empty), and
+  validates the ranges of the new `endpoint.*` keys.
+
+### Changed
+
+- **Behaviour change: the HTTP endpoint requires `endpoint.key` by default.**
+  An existing bridge configuration without a key answers `503` until a key is
+  set or `endpoint.require_key` is explicitly `false`.
+- **Behaviour change: proxy headers are ignored by default.**
+  `X-Forwarded-For`, `X-Real-IP` and `CF-Connecting-IP` are only read when
+  `REMOTE_ADDR` is listed in `ip.trusted_proxies`. Applies to `Context`,
+  `RequestData`, `WafRequest`, the guards and the endpoint. A site behind
+  nginx/Cloudflare must list its proxy addresses; `bin/spam-doctor` notes an
+  empty list.
+- The HTTP bridge caps were tightened: `endpoint.max_body_bytes` 256 KiB →
+  64 KiB, field count 200 → 100.
+- `JsChallenge` token version 2: the challenge is derived from
+  `HMAC(secret, formId|timestamp|nonce)`, so every issued token carries its own
+  nonce-bound value. Version 1 tokens remain verifiable until their `max_age`
+  expires.
+- `composer.json` requires PHP `>=8.5.14`; CI matrix is `8.5.14` (coverage leg
+  on 8.5.14). `symfony/filesystem` and friends updated to v8.2.2 for dev
+  tooling (composer audit clean).
+
+### Fixed
+
+- **Internal error details no longer leak through the HTTP bridge.**
+  Unexpected exceptions return `{"status":"error","error":"internal error"}`
+  with a generic HTTP 500 while the message and trace stay in `error_log()`.
+- **Invalid JSON and invalid UTF-8 payloads** are answered with a generic
+  `400 {"status":"error","error":"invalid JSON"}` instead of a PHP warning or
+  an empty body; `json_encode()` uses `JSON_INVALID_UTF8_SUBSTITUTE`.
+- `bin/spam-doctor` no longer prints a `shorter than 16 characters` warning for
+  `behavioral.honeypot.secret`: the check now uses the shared 32-character
+  strength warning.
+
+### Security
+
+- `CheckEndpoint::isAuthorized()` returned `true` for an empty key — an exposed
+  `public/check.php` accepted unauthenticated requests. Fixed: fail-closed
+  `require_key` (503 + log) unless explicitly opted out.
+- Client IP was taken from `CF-Connecting-IP` / `X-Real-IP` / `X-Forwarded-For`
+  unconditionally, letting any client spoof the IP used for rate limits,
+  auto-ban and Fail2Ban logs. Fixed by `ClientIp` + `ip.trusted_proxies`.
+- Secrets of 16–31 characters were silently accepted; now warned in doctor and
+  logs (`SecretStrength`), with `bin2hex(random_bytes(32))` guidance and the
+  `CHANGE-ME` placeholder flagged.
+- `JsChallenge` answer was a pure function of `formId` and timestamp; a nonce
+  in token v2 makes each token's challenge distinct without breaking v1.
+- Endpoint DoS surface reduced: 64 KiB body, 100 fields, 50 headers, rate limit
+  before authentication.
+
 ## [2.5.0] - 2026-12-19
 
 ### Added
@@ -387,7 +466,8 @@ Changed).
   `Data\RequestData`, returning `Data\CheckOutcome` (see
   `docs/MIGRATION-1-to-2.md`).
 
-[Unreleased]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.5.0...HEAD
+[Unreleased]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.6.0...HEAD
+[2.6.0]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.2.0...v2.3.0

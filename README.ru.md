@@ -1,4 +1,4 @@
-# PHP Form Spam Checker 2.5.0
+# PHP Form Spam Checker 2.6.0
 
 > **Читать:** [English](README.md) · Русский · [Español](README.es.md) · [Deutsch](README.de.md) · [中文](README.zh.md) · [हिन्दी](README.hi.md)
 
@@ -19,7 +19,7 @@ runtime, и каждый вердикт несёт доказательства:
 [**Wiki**](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) · [**Документация**](https://github.com/paulmann/PHP-Form-Spam-Checker/tree/main/docs) · [**Релизы**](https://github.com/paulmann/PHP-Form-Spam-Checker/releases) · [**Changelog**](CHANGELOG.md) · [**Issues**](https://github.com/paulmann/PHP-Form-Spam-Checker/issues) · [**Безопасность**](SECURITY.md) · [**Для агентов**](AGENTS.md) · [**English**](README.md)
 
 > **Состояние документации.** Цифры в этом README измерены по дереву репозитория
-> 19 декабря 2026 года (версия 2.5.0); рядом с каждой цифрой названа команда.
+> 20 декабря 2026 года (версия 2.6.0); рядом с каждой цифрой названа команда.
 > Подробные руководства — в [Wiki](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki)
 > и в `docs/`; неинтерактивный контракт для агентов — [`AGENTS.md`](AGENTS.md).
 
@@ -27,6 +27,7 @@ runtime, и каждый вердикт несёт доказательства:
 
 ## Содержание
 
+- [Что изменилось в 2.6.0](#что-изменилось-в-260)
 - [Что изменилось в 2.5.0](#что-изменилось-в-250)
 - [Что изменилось в 2.4.0](#что-изменилось-в-240)
 - [Что изменилось в 2.3.0](#что-изменилось-в-230)
@@ -57,6 +58,33 @@ runtime, и каждый вердикт несёт доказательства:
 - [Лицензия](#лицензия)
 
 ---
+
+## Что изменилось в 2.6.0
+
+2.6.0 — релиз безопасности: HTTP-мост закрыт по умолчанию, IP клиента больше
+нельзя подделать заголовками прокси, слабые секреты выводятся в предупреждения,
+а JS-задача привязана к nonce.
+
+- **Эндпоинт fail-closed.** При `endpoint.require_key` (по умолчанию `true`) и
+  пустом `endpoint.key` `public/check.php` отвечает `503`; задайте ключ из
+  64 hex (`bin2hex(random_bytes(32))`) или явно `require_key = false` для
+  доверенного локального эндпоинта. Новый лимит по IP (`endpoint.rate_limit`,
+  30 за 60 с, до аутентификации, `429` + `Retry-After`), тело 64 КиБ, 100 полей,
+  50 заголовков контекста.
+- **Только доверенные прокси.** `X-Forwarded-For`, `X-Real-IP` и
+  `CF-Connecting-IP` игнорируются, если `REMOTE_ADDR` не входит в
+  `ip.trusted_proxies` (IPv4/IPv6 CIDR). Пустой список = клиент всегда
+  `REMOTE_ADDR`.
+- **Стойкость секретов.** Секреты короче 32 символов и плейсхолдер `CHANGE-ME`
+  попадают в `bin/spam-doctor` и `error_log()`; генерируйте через
+  `bin2hex(random_bytes(32))`.
+- **JS-задача v2.** Задача выводится из `formId|timestamp|nonce`; токены
+  версии 1 действительны до истечения срока.
+- **Усиление.** Детали внутренних ошибок остаются в логе (обобщённый 500),
+  битый JSON → обобщённый 400, `JSON_INVALID_UTF8_SUBSTITUTE`, требование
+  PHP — 8.5.14.
+
+См. [CHANGELOG.md](CHANGELOG.md) и [SECURITY.md](SECURITY.md).
 
 ## Что изменилось в 2.5.0
 
@@ -293,23 +321,23 @@ flowchart TD
 
 ## В цифрах
 
-Измерено по дереву репозитория 19 декабря 2026 года на коммите `d57453a`; рядом с
+Измерено по дереву репозитория 20 декабря 2026 года на коммите `304b0e5`; рядом с
 каждой цифрой — команда, которой она получена.
 
 | Поверхность | Количество | Чем измерено |
 |---|---|---|
-| PHP-файлы / строки в `src/` | 102 / 15 386 | `find src -name '*.php'` и `wc -l` |
+| PHP-файлы / строки в `src/` | 104 / 15 774 | `find src -name '*.php'` и `wc -l` |
 | Проверки конвейера | 20 | файлы `src/Check/` без `SpamCheckInterface.php` |
 | Правила WAF | 9 | файлы `src/Waf/Rules/` |
-| Тестовые методы | 704 | объявления `public function test` в `tests/` |
-| Тестовый набор | 708 тестов / 2 952 проверки | `php vendor/bin/phpunit` 19 декабря 2026 года (PHPUnit 13.4.5) |
+| Тестовые методы | 721 | объявления `public function test` в `tests/` |
+| Тестовый набор | 725 тестов / 3 042 проверки | `php vendor/bin/phpunit` 20 декабря 2026 года (PHPUnit 13.4.5) |
 | Страницы документации (EN) | 7 | `docs/*.md` без `*.ru.md` |
 | Runtime-зависимости Composer | 0 | `require` в `composer.json` (только расширения PHP) |
-| Поддерживаемый PHP | 8.5+ | `require.php` в `composer.json`; матрица CI `8.5.12` и `8.5` |
+| Поддерживаемый PHP | 8.5.14+ | `require.php` в `composer.json`; матрица CI `8.5.14` |
 
 ## Требования
 
-- PHP **8.5** (`>=8.5`; CI гоняет 8.5.12 и 8.5)
+- PHP **8.5.14** (`>=8.5.14`; CI гоняет 8.5.14)
 - `ext-mbstring`, `ext-json`; `ext-curl` — только для встроенного HTTP-клиента
   (AbuseIPDB)
 - Зависимостей Composer в runtime нет
@@ -595,7 +623,7 @@ php bin/spam-train --config=/etc/spam.php --reset
 | WAF drop-in | `require '…/integrations/waf.php'`, режимы `off`/`monitor`/`block` |
 | Не-PHP (форма) | `php bin/spam-check --config=… --form=… --base64=…`, коды `0/1/2/3` |
 | Не-PHP (WAF) | `php bin/waf-check --config=… --json=…`, коды `0` — пропустить / `2` — блок / `3` — ошибка |
-| HTTP-сервис | `public/check.php`, POST JSON, необязательный `X-Spam-Checker-Key` |
+| HTTP-сервис | `public/check.php`, POST JSON, обязательный `X-Spam-Checker-Key` (если не `endpoint.require_key=false`) |
 
 Раскладка на сервере, внедрение guard и Node-мост:
 [docs/INTEGRATION.ru.md](docs/INTEGRATION.ru.md)
@@ -631,7 +659,7 @@ PHP-массив (возвращается из файла), JSON или `Config
 
 ## Контроль качества
 
-Всё это выполняется в CI (`.github/workflows/ci.yml`) на PHP 8.5.12 и 8.5 и
+Всё это выполняется в CI (`.github/workflows/ci.yml`) на PHP 8.5.14 и
 блокирует мерж:
 
 ```bash

@@ -8,11 +8,11 @@ resolves `FormSpamChecker\`, `php -v` reports PHP 8.5, and one probe returns a v
 
 | Requirement | Detail | Source |
 |---|---|---|
-| PHP 8.5 | `>=8.5`; CI runs 8.5.12 and 8.5 | `README.md`, Requirements |
+| PHP 8.5.14 | `>=8.5.14`; CI runs 8.5.14 | `README.md`, Requirements |
 | `ext-json`, `ext-mbstring` | always required | `composer.json`, `require` |
 | `ext-curl` | only for the bundled HTTP client (AbuseIPDB) | `README.md`, Requirements |
 | Runtime Composer dependencies | none | `README.md`, Requirements |
-| Dev toolchain | PHP 8.5.12 and Composer 2 for the test suite | `CONTRIBUTING.md`, Requirements |
+| Dev toolchain | PHP 8.5.14 and Composer 2 for the test suite | `CONTRIBUTING.md`, Requirements |
 
 ## Composer
 

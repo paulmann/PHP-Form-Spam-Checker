@@ -390,12 +390,21 @@ curl -s -X POST https://example.ru/check.php \
 ```
 
 Response: `{"form":"contact","status":"clean","score":0,"reasons":[],"checks":[...]}`.
-HTTP 400 for invalid JSON, 403 for a wrong key, 405 for non-POST, 413 for a too
-large body, 500 for a checker error.
+HTTP 400 for invalid JSON or too many fields, 403 for a wrong key, 405 for
+non-POST, 413 for a too large body, 429 for the per-IP rate limit (with
+`Retry-After`), 500 for a checker error (generic message; details in the log),
+503 when `endpoint.key` is not configured.
 
 The endpoint is stateless and safe on an internal interface or localhost. It
-does not echo submitted fields back. Configure the shared key in
-`endpoint.key` and pass it in `X-Spam-Checker-Key` (constant-time compared).
+does not echo submitted fields back. The shared key in `endpoint.key` is
+**required by default**: pass it in `X-Spam-Checker-Key` (constant-time
+compared) and generate it with `bin2hex(random_bytes(32))`. Without a key every
+request gets `503` until `endpoint.require_key = false` is set explicitly for a
+trusted local-only endpoint. Requests are limited per client IP
+(`endpoint.rate_limit`, default 30 per 60 s, checked before authentication),
+body is capped at 64 KiB and fields at 100. Client IP resolution honours
+`X-Forwarded-For` / `X-Real-IP` / `CF-Connecting-IP` only when `REMOTE_ADDR` is
+listed in `ip.trusted_proxies` (see [CONFIG.md](CONFIG.md)).
 
 ## Training the Bayesian model
 

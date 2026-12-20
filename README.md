@@ -1,4 +1,4 @@
-# PHP Form Spam Checker 2.5.0
+# PHP Form Spam Checker 2.6.0
 
 > **Read in:** English · [Русский](README.ru.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [中文](README.zh.md) · [हिन्दी](README.hi.md)
 
@@ -19,7 +19,7 @@ with which scores, and why.
 [**Wiki**](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) · [**Docs**](https://github.com/paulmann/PHP-Form-Spam-Checker/tree/main/docs) · [**Releases**](https://github.com/paulmann/PHP-Form-Spam-Checker/releases) · [**Changelog**](CHANGELOG.md) · [**Issues**](https://github.com/paulmann/PHP-Form-Spam-Checker/issues) · [**Security**](SECURITY.md) · [**For agents**](AGENTS.md) · [**Русская версия**](README.ru.md)
 
 > **Documentation status.** The counts in this README were measured from the
-> repository tree on 2026-12-19 (version 2.5.0); the command that produced each
+> repository tree on 2026-12-20 (version 2.6.0); the command that produced each
 > figure is named beside it. Long-form guides live in the
 > [Wiki](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) and in `docs/`;
 > the non-interactive contract for agents is [`AGENTS.md`](AGENTS.md).
@@ -28,6 +28,7 @@ with which scores, and why.
 
 ## Contents
 
+- [What changed in 2.6.0](#what-changed-in-260)
 - [What changed in 2.5.0](#what-changed-in-250)
 - [What changed in 2.4.0](#what-changed-in-240)
 - [What changed in 2.3.0](#what-changed-in-230)
@@ -58,6 +59,33 @@ with which scores, and why.
 - [License](#license)
 
 ---
+
+## What changed in 2.6.0
+
+2.6.0 is a security release: the HTTP bridge is fail-closed, the client IP can no
+longer be spoofed through proxy headers, weak secrets are reported and the JS
+challenge is nonce-bound.
+
+- **Fail-closed endpoint.** `endpoint.require_key` (default `true`) makes
+  `public/check.php` answer `503` while `endpoint.key` is empty; set a 64-hex key
+  from `bin2hex(random_bytes(32))` or explicitly set `require_key = false` for
+  a trusted local endpoint. New per-IP rate limit (`endpoint.rate_limit`, 30 per
+  60 s, checked before authentication, `429` + `Retry-After`), body 64 KiB,
+  100 fields, 50 context headers.
+- **Trusted proxies only.** `X-Forwarded-For`, `X-Real-IP` and
+  `CF-Connecting-IP` are ignored unless `REMOTE_ADDR` is listed in
+  `ip.trusted_proxies` (IPv4/IPv6 CIDR). Empty list = `REMOTE_ADDR` is always
+  the client.
+- **Secret strength.** Secrets shorter than 32 characters and the `CHANGE-ME`
+  placeholder are reported by `bin/spam-doctor` and `error_log()`; generate
+  them with `bin2hex(random_bytes(32))`.
+- **JS challenge v2.** The challenge is derived from `formId|timestamp|nonce`;
+  version 1 tokens stay valid until they expire.
+- **Hardening.** Internal error details stay in the log (generic 500), invalid
+  JSON gives a generic 400, `JSON_INVALID_UTF8_SUBSTITUTE` on output, PHP
+  requirement raised to 8.5.14.
+
+See [CHANGELOG.md](CHANGELOG.md) and [SECURITY.md](SECURITY.md).
 
 ## What changed in 2.5.0
 
@@ -288,23 +316,23 @@ yet — see [docs/CHECKS.md](docs/CHECKS.md#dkim).
 
 ## By the numbers
 
-Measured from the repository tree on 2026-12-19 at commit `d57453a`; each figure
+Measured from the repository tree on 2026-12-20 at commit `304b0e5`; each figure
 names the command that produced it.
 
 | Surface | Count | Measured from |
 |---|---|---|
-| PHP source files / lines | 102 / 15,386 | `find src -name '*.php'` and `wc -l` over `src/` |
+| PHP source files / lines | 104 / 15,774 | `find src -name '*.php'` and `wc -l` over `src/` |
 | Pipeline checks | 20 | files in `src/Check/` minus `SpamCheckInterface.php` |
 | WAF rules | 9 | files in `src/Waf/Rules/` |
-| Test methods | 704 | `public function test` declarations under `tests/` |
-| Test suite | 708 tests / 2,952 assertions | `php vendor/bin/phpunit` on 2026-12-19 (PHPUnit 13.4.5) |
+| Test methods | 721 | `public function test` declarations under `tests/` |
+| Test suite | 725 tests / 3,042 assertions | `php vendor/bin/phpunit` on 2026-12-20 (PHPUnit 13.4.5) |
 | English documentation pages | 7 | `docs/*.md` excluding `*.ru.md` |
 | Runtime Composer dependencies | 0 | `require` in `composer.json` (PHP extensions only) |
-| Supported PHP | 8.5+ | `require.php` in `composer.json`; CI matrix `8.5.12` and `8.5` |
+| Supported PHP | 8.5.14+ | `require.php` in `composer.json`; CI matrix `8.5.14` |
 
 ## Requirements
 
-- PHP **8.5** (`>=8.5`; CI runs 8.5.12 and 8.5)
+- PHP **8.5.14** (`>=8.5.14`; CI runs 8.5.14)
 - `ext-mbstring`, `ext-json`; `ext-curl` only when the bundled HTTP client is
   used (AbuseIPDB)
 - No runtime Composer dependencies
@@ -591,7 +619,7 @@ machine. Runnable demo: [examples/bayes-train.php](examples/bayes-train.php).
 | WAF drop-in | `require '…/integrations/waf.php'`, modes `off`/`monitor`/`block` |
 | Non-PHP (form) | `php bin/spam-check --config=… --form=… --base64=…`, exit `0/1/2/3` |
 | Non-PHP (WAF) | `php bin/waf-check --config=… --json=…`, exit `0` allow / `2` block / `3` error |
-| HTTP service | `public/check.php`, POST JSON, optional `X-Spam-Checker-Key` |
+| HTTP service | `public/check.php`, POST JSON, required `X-Spam-Checker-Key` (unless `endpoint.require_key=false`) |
 
 Server layout, guard rollout and Node bridge: [docs/INTEGRATION.md](docs/INTEGRATION.md)
 ([по-русски](docs/INTEGRATION.ru.md)). Node example:
@@ -625,7 +653,7 @@ positives: [docs/CHECKS.md](docs/CHECKS.md).
 
 ## Quality gates
 
-All of these run in CI (`.github/workflows/ci.yml`) on PHP 8.5.12 and 8.5 and
+All of these run in CI (`.github/workflows/ci.yml`) on PHP 8.5.14 and
 block merges:
 
 ```bash

@@ -1,4 +1,4 @@
-# PHP Form Spam Checker 2.5.0
+# PHP Form Spam Checker 2.6.0
 
 > **पढ़ें:** [English](README.md) · [Русский](README.ru.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [中文](README.zh.md) · हिन्दी
 
@@ -18,7 +18,7 @@
 
 [**Wiki**](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) · [**दस्तावेज़**](https://github.com/paulmann/PHP-Form-Spam-Checker/tree/main/docs) · [**रिलीज़**](https://github.com/paulmann/PHP-Form-Spam-Checker/releases) · [**चेंजलॉग**](CHANGELOG.md) · [**Issues**](https://github.com/paulmann/PHP-Form-Spam-Checker/issues) · [**सुरक्षा**](SECURITY.md) · [**एजेंट के लिए**](AGENTS.md) · [**Русская версия**](README.ru.md)
 
-> **दस्तावेज़ीकरण की स्थिति।** इस README के आँकड़े 2026-12-19 (संस्करण 2.5.0) को
+> **दस्तावेज़ीकरण की स्थिति।** इस README के आँकड़े 2026-12-20 (संस्करण 2.6.0) को
 > रिपॉज़िटरी ट्री से मापे गए थे; हर आँकड़े के पास वह कमांड लिखी है जिसने उसे
 > निकाला। विस्तृत मार्गदर्शिकाएँ
 > [Wiki](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) और `docs/` में हैं;
@@ -28,6 +28,7 @@
 
 ## विषय-सूची
 
+- [2.6.0 में क्या बदला](#260-में-क्या-बदला)
 - [2.5.0 में क्या बदला](#250-में-क्या-बदला)
 - [2.4.0 में क्या बदला](#240-में-क्या-बदला)
 - [2.3.0 में क्या बदला](#230-में-क्या-बदला)
@@ -58,6 +59,31 @@
 - [लाइसेंस](#लाइसेंस)
 
 ---
+
+## 2.6.0 में क्या बदला
+
+2.6.0 एक सुरक्षा रिलीज़ है: HTTP ब्रिज डिफ़ॉल्ट रूप से fail-closed है, प्रॉक्सी
+हेडर से क्लाइंट IP नकली नहीं बनाई जा सकती, कमज़ोर सीक्रेट की सूचना मिलती है और
+JS चैलेंज nonce से बंधा है।
+
+- **डिफ़ॉल्ट रूप से बंद एंडपॉइंट।** `endpoint.require_key` (डिफ़ॉल्ट `true`) के
+  साथ खाली `endpoint.key` होने पर `public/check.php` `503` लौटाता है;
+  `bin2hex(random_bytes(32))` से 64-हेक्स की कुंजी बनाएँ, या केवल भरोसेमंद लोकल
+  एंडपॉइंट के लिए `require_key = false` रखें। नया प्रति-IP रेट लिमिट
+  (`endpoint.rate_limit`, 30 प्रति 60 सेकंड, प्रमाणीकरण से पहले, `429` +
+  `Retry-After`), बॉडी 64 KiB, 100 फ़ील्ड, 50 कॉन्टेक्स्ट हेडर।
+- **केवल भरोसेमंद प्रॉक्सी।** `X-Forwarded-For`, `X-Real-IP` और
+  `CF-Connecting-IP` तभी पढ़े जाते हैं जब `REMOTE_ADDR` `ip.trusted_proxies`
+  (IPv4/IPv6 CIDR) में हो। खाली सूची = `REMOTE_ADDR` ही क्लाइंट है।
+- **सीक्रेट की मज़बूती।** 32 वर्णों से छोटे सीक्रेट और `CHANGE-ME` प्लेसहोल्डर की
+  सूचना `bin/spam-doctor` और `error_log()` देते हैं; `bin2hex(random_bytes(32))`
+  से बनाएँ।
+- **JS चैलेंज v2।** चैलेंज `formId|timestamp|nonce` से निकलता है; संस्करण 1 के
+  टोकन समाप्ति तक मान्य रहते हैं।
+- **हार्डनिंग।** आंतरिक त्रुटि विवरण लॉग में रहते हैं (सामान्य 500), अवैध JSON
+  → सामान्य 400, `JSON_INVALID_UTF8_SUBSTITUTE`, PHP आवश्यकता 8.5.14।
+
+देखें [CHANGELOG.md](CHANGELOG.md) और [SECURITY.md](SECURITY.md).
 
 ## 2.5.0 में क्या बदला
 
@@ -288,23 +314,23 @@ spam निर्णय पर रन रोक देता है, जिस�
 
 ## आँकड़ों में
 
-2026-12-19 को कमिट `d57453a` पर रिपॉज़िटरी ट्री से मापा गया; हर आँकड़े के साथ वह
+2026-12-20 को कमिट `304b0e5` पर रिपॉज़िटरी ट्री से मापा गया; हर आँकड़े के साथ वह
 कमांड लिखी है जिसने उसे निकाला।
 
 | सतह | संख्या | किससे मापा गया |
 |---|---|---|
-| PHP स्रोत फ़ाइलें / पंक्तियाँ | 102 / 15,386 | `find src -name '*.php'` और `src/` पर `wc -l` |
+| PHP स्रोत फ़ाइलें / पंक्तियाँ | 104 / 15,774 | `find src -name '*.php'` और `src/` पर `wc -l` |
 | पाइपलाइन जाँचें | 20 | `src/Check/` की फ़ाइलें घटाकर `SpamCheckInterface.php` |
 | WAF नियम | 9 | `src/Waf/Rules/` की फ़ाइलें |
-| टेस्ट मेथड | 704 | `tests/` के अंतर्गत `public function test` घोषणाएँ |
-| टेस्ट सूट | 708 टेस्ट / 2,952 assertions | 2026-12-19 को `php vendor/bin/phpunit` (PHPUnit 13.4.5) |
+| टेस्ट मेथड | 721 | `tests/` के अंतर्गत `public function test` घोषणाएँ |
+| टेस्ट सूट | 725 टेस्ट / 3,042 assertions | 2026-12-20 को `php vendor/bin/phpunit` (PHPUnit 13.4.5) |
 | अंग्रेज़ी दस्तावेज़ पृष्ठ | 7 | `docs/*.md` घटाकर `*.ru.md` |
 | रनटाइम Composer निर्भरताएँ | 0 | `composer.json` में `require` (केवल PHP एक्सटेंशन) |
-| समर्थित PHP | 8.5+ | `composer.json` में `require.php`; CI मैट्रिक्स `8.5.12` और `8.5` |
+| समर्थित PHP | 8.5.14+ | `composer.json` में `require.php`; CI मैट्रिक्स `8.5.14` |
 
 ## आवश्यकताएँ
 
-- PHP **8.5** (`>=8.5`; CI 8.5.12 और 8.5 चलाता है)
+- PHP **8.5.14** (`>=8.5.14`; CI 8.5.14 चलाता है)
 - `ext-mbstring`, `ext-json`; `ext-curl` केवल तब जब बंडल किया गया HTTP क्लाइंट
   उपयोग हो (AbuseIPDB)
 - कोई रनटाइम Composer निर्भरता नहीं
@@ -592,7 +618,7 @@ php bin/spam-train --config=/etc/spam.php --reset
 | WAF drop-in | `require '…/integrations/waf.php'`, मोड `off`/`monitor`/`block` |
 | गैर-PHP (फ़ॉर्म) | `php bin/spam-check --config=… --form=… --base64=…`, exit `0/1/2/3` |
 | गैर-PHP (WAF) | `php bin/waf-check --config=… --json=…`, exit `0` allow / `2` block / `3` error |
-| HTTP सेवा | `public/check.php`, POST JSON, वैकल्पिक `X-Spam-Checker-Key` |
+| HTTP सेवा | `public/check.php`, POST JSON, आवश्यक `X-Spam-Checker-Key` (जब तक `endpoint.require_key=false` न हो) |
 
 सर्वर लेआउट, guard rollout और Node bridge: [docs/INTEGRATION.md](docs/INTEGRATION.md)
 ([по-русски](docs/INTEGRATION.ru.md))। Node उदाहरण:
@@ -626,7 +652,7 @@ php bin/spam-train --config=/etc/spam.php --reset
 
 ## गुणवत्ता गेट
 
-ये सभी CI (`.github/workflows/ci.yml`) में PHP 8.5.12 और 8.5 पर चलते हैं और
+ये सभी CI (`.github/workflows/ci.yml`) में PHP 8.5.14 पर चलते हैं और
 merge रोकते हैं:
 
 ```bash

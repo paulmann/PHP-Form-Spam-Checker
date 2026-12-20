@@ -8,11 +8,18 @@ and why (`README.md`, opening paragraph).
 
 ![PHP Form Spam Checker](https://github.com/paulmann/PHP-Form-Spam-Checker/raw/main/assets/social-preview.png)
 
-The current release is **2.5.0** (2026-12-19, `CHANGELOG.md`, section `[2.5.0]`): honeypot autofill
-false positives fixed. Version 2.4 (2026-12-16, section `[2.4.0]`) added per-field language rules,
-host aliases and `bin/spam-doctor`; 2.3 turned an oversized body into a reject; 2.2 added the
-registry of rejected forms; 2.1 added the firewall bridge and deployment hardening:
+The current release is **2.6.0** (2026-12-20, `CHANGELOG.md`, section `[2.6.0]`): security release —
+fail-closed HTTP endpoint, trusted-proxy client IP, secret strength warnings, nonce-bound JS
+challenge, PHP 8.5.14. Version 2.5 (2026-12-19, section `[2.5.0]`) fixed honeypot autofill false
+positives; 2.4 (2026-12-16, section `[2.4.0]`) added per-field language rules, host aliases and
+`bin/spam-doctor`; 2.3 turned an oversized body into a reject; 2.2 added the registry of rejected
+forms; 2.1 added the firewall bridge and deployment hardening:
 
+- **Security hardening** (2.6.0) — `endpoint.require_key` (default `true`) refuses requests with
+  `503` when `endpoint.key` is empty; per-IP `endpoint.rate_limit` (30 / 60 s) before
+  authentication; `endpoint.max_body_bytes` 64 KiB and `endpoint.max_fields` 100; proxy headers are
+  ignored unless `REMOTE_ADDR` is in `ip.trusted_proxies`; secrets shorter than 32 characters and
+  `CHANGE-ME` are reported; JS challenge token v2 binds the challenge to a per-token nonce.
 - **Autofill-safe honeypot** (2.5.0) — `Honeypot::secret()` falls back to `time_trap.secret`, so a
   site that signs time-trap tokens renders the rotating `_hp_<12 hex>` field and runs
   `dynamic_honeypot` by default; `website` moved from the rendered `honeypot.fields` to the
