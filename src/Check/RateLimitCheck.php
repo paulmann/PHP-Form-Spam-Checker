@@ -39,7 +39,7 @@ final readonly class RateLimitCheck implements SpamCheckInterface
 
         $max = max(1, $this->config->int('rate_limit.max', 8));
         $window = max(1, $this->config->int('rate_limit.window', 900));
-        $perForm = $this->config->bool('rate_limit.per_form', true);
+        $perForm = $this->config->bool('rate_limit.per_form', false);
 
         $key = \sprintf('rl:%s:%s', $perForm ? $data->formId : '*', $ip);
         $count = $this->storage->increment($key, $window);

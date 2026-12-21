@@ -9,6 +9,7 @@ use FormSpamChecker\Data\CheckOutcome;
 use FormSpamChecker\Data\RequestData;
 use FormSpamChecker\Support\FieldFilter;
 use FormSpamChecker\Support\LanguagePolicy;
+use FormSpamChecker\Support\TextNormalizer;
 
 /**
  * Script analysis.
@@ -88,7 +89,7 @@ final readonly class LanguageCheck implements SpamCheckInterface
                     continue;
                 }
 
-                $value = trim($value);
+                $value = trim(TextNormalizer::normalise($value));
 
                 if ($value === '') {
                     continue;
@@ -223,7 +224,7 @@ final readonly class LanguageCheck implements SpamCheckInterface
                 continue;
             }
 
-            $value = trim($value);
+            $value = trim(TextNormalizer::normalise($value));
 
             if ($value === '') {
                 continue;

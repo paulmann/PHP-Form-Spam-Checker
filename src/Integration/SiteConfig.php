@@ -33,6 +33,11 @@ final class SiteConfig
     private static array $cache = [];
 
     /**
+     * @var array<string, true>
+     */
+    private static array $warned = [];
+
+    /**
      * Locate the configuration file for a host.
      *
      * @return array{file: string, source: string, raw: mixed}|null null when
@@ -42,26 +47,38 @@ final class SiteConfig
     {
         $dir = rtrim($configDir, '/\\');
         $host = self::normaliseHost($site);
+        $validHost = self::isValidHost($host);
 
-        // Explicit <host>.php first (exact name, then the historical slug that
-        // drops a leading www. — www.example.ru finds example.ru.php).
-        foreach (array_values(array_unique([$host, self::slug($host)])) as $name) {
-            $direct = $dir . DIRECTORY_SEPARATOR . $name . '.php';
-
-            if (is_file($direct)) {
-                return ['file' => $direct, 'source' => 'direct', 'raw' => self::load($direct)];
-            }
+        if (!$validHost) {
+            self::warnInvalidHost($host);
+            $host = '';
         }
 
-        $alias = self::findByAlias($host, $dir);
+        if ($host !== '') {
+            // Explicit <host>.php first (exact name, then the historical slug
+            // that drops a leading www. — www.example.ru finds example.ru.php).
+            foreach (array_values(array_unique([$host, self::slug($host)])) as $name) {
+                if (!self::isValidSlugName($name)) {
+                    continue;
+                }
 
-        if ($alias !== null) {
-            return ['file' => $alias['file'], 'source' => $alias['source'], 'raw' => self::load($alias['file'])];
+                $direct = $dir . DIRECTORY_SEPARATOR . $name . '.php';
+
+                if (is_file($direct) && self::isInsideConfigDir($direct, $dir)) {
+                    return ['file' => $direct, 'source' => 'direct', 'raw' => self::load($direct)];
+                }
+            }
+
+            $alias = self::findByAlias($host, $dir);
+
+            if ($alias !== null) {
+                return ['file' => $alias['file'], 'source' => $alias['source'], 'raw' => self::load($alias['file'])];
+            }
         }
 
         $default = $dir . DIRECTORY_SEPARATOR . 'default.php';
 
-        if (is_file($default)) {
+        if (is_file($default) && self::isInsideConfigDir($default, $dir)) {
             return ['file' => $default, 'source' => 'default', 'raw' => self::load($default)];
         }
 
@@ -115,9 +132,80 @@ final class SiteConfig
     {
         $site = strtolower(trim($site));
         $site = preg_replace('#^www\.#', '', $site) ?? $site;
-        $slug = preg_replace('/[^a-z0-9._-]+/', '_', $site);
+        $slug = preg_replace('/[^a-z0-9._-]+/', '_', $site) ?? '';
+        $slug = preg_replace('/\.{2,}/', '.', $slug) ?? $slug;
+        $slug = trim($slug, '.');
 
-        return $slug !== null && $slug !== '' ? $slug : 'default';
+        return self::isValidSlugName($slug) ? $slug : 'default';
+    }
+
+    /**
+     * Whether a host name is safe to use as a configuration file name.
+     *
+     * Only DNS-style labels are accepted: no slash, backslash, NUL, whitespace,
+     * percent-encoding or ".." segment. Anything else resolves through
+     * default.php instead of touching the filesystem.
+     */
+    public static function isValidHost(string $host): bool
+    {
+        if ($host === '' || \strlen($host) > 253) {
+            return false;
+        }
+
+        if (preg_match('/^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/', $host) !== 1) {
+            return false;
+        }
+
+        if (str_contains($host, '..')) {
+            return false;
+        }
+
+        foreach (explode('.', $host) as $label) {
+            if ($label === '' || \strlen($label) > 63 || str_starts_with($label, '-') || str_ends_with($label, '-')) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static function isValidSlugName(string $name): bool
+    {
+        return $name !== ''
+            && $name !== '.'
+            && $name !== '..'
+            && !str_contains($name, '..')
+            && preg_match('/^[a-z0-9][a-z0-9._-]*$/', $name) === 1;
+    }
+
+    private static function isInsideConfigDir(string $file, string $dir): bool
+    {
+        $realDir = realpath($dir);
+        $realFile = realpath($file);
+
+        if ($realDir === false || $realFile === false) {
+            return false;
+        }
+
+        $prefix = rtrim($realDir, '/\\') . DIRECTORY_SEPARATOR;
+
+        if (DIRECTORY_SEPARATOR === '\\') {
+            return str_starts_with(strtolower($realFile), strtolower($prefix));
+        }
+
+        return str_starts_with($realFile, $prefix);
+    }
+
+    private static function warnInvalidHost(string $host): void
+    {
+        $key = hash('sha256', $host);
+
+        if (isset(self::$warned[$key])) {
+            return;
+        }
+
+        self::$warned[$key] = true;
+        error_log('[spam-guard] invalid Host value; using the default site configuration');
     }
 
     /**
@@ -147,6 +235,10 @@ final class SiteConfig
 
         foreach ($files as $file) {
             if (basename($file) === 'default.php') {
+                continue;
+            }
+
+            if (!self::isInsideConfigDir($file, $dir)) {
                 continue;
             }
 

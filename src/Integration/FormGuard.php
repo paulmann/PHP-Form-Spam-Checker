@@ -8,6 +8,7 @@ use FormSpamChecker\Config;
 use FormSpamChecker\Data\RequestData;
 use FormSpamChecker\Data\Verdict;
 use FormSpamChecker\SpamChecker;
+use FormSpamChecker\Support\UriNormalizer;
 use Throwable;
 
 /**
@@ -190,23 +191,12 @@ final class FormGuard
             return false;
         }
 
-        $contentLength = $server['CONTENT_LENGTH'] ?? null;
-        $length = 0;
-        if (\is_int($contentLength)) {
-            $length = $contentLength;
-        } elseif (\is_string($contentLength) && is_numeric($contentLength)) {
-            $length = (int) $contentLength;
-        }
-
-        if ($length > 8 * 1024 * 1024) {
-            return false;
-        }
-
         $uriValue = $server['REQUEST_URI'] ?? '';
         $uri = \is_string($uriValue) ? $uriValue : '';
+        $normalized = UriNormalizer::normalize($uri);
 
         foreach ($this->skip as $pattern) {
-            if ($this->matches($pattern, $uri)) {
+            if ($this->matches($pattern, $normalized)) {
                 return false;
             }
         }
@@ -216,7 +206,7 @@ final class FormGuard
         }
 
         foreach ($this->match as $pattern) {
-            if ($this->matches($pattern, $uri)) {
+            if ($this->matches($pattern, $uri) || $this->matches($pattern, $normalized)) {
                 return true;
             }
         }

@@ -9,6 +9,7 @@ use FormSpamChecker\Data\CheckOutcome;
 use FormSpamChecker\Data\RequestData;
 use FormSpamChecker\Support\FieldFilter;
 use FormSpamChecker\Support\Patterns;
+use FormSpamChecker\Support\TextNormalizer;
 
 /**
  * Link counting: spam advertises URLs, shorteners and obfuscated domains.
@@ -29,14 +30,21 @@ final readonly class LinkCheck implements SpamCheckInterface
         }
 
         $selected = FieldFilter::forCheck($this->config, 'links')->select($data, $this->config);
-        $text = implode("\n", $selected);
+        $text = TextNormalizer::normalise(implode("\n", $selected));
 
         if ($text === '') {
             return CheckOutcome::ham($this->name(), 'no text to scan');
         }
 
         $count = preg_match_all(Patterns::LINK_PATTERN, $text, $matches);
-        $count = $count === false ? 0 : $count;
+
+        if ($count === false) {
+            return CheckOutcome::suspicious(
+                $this->name(),
+                max(1, $this->config->int('links.score_per_extra', 15)),
+                'regex evaluation failed; link check cannot clear the text',
+            );
+        }
 
         $shorteners = [];
         foreach ($this->config->array('links.shorteners', []) as $shortener) {

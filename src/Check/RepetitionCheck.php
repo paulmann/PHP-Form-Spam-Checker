@@ -8,6 +8,7 @@ use FormSpamChecker\Config;
 use FormSpamChecker\Data\CheckOutcome;
 use FormSpamChecker\Data\RequestData;
 use FormSpamChecker\Support\FieldFilter;
+use FormSpamChecker\Support\TextNormalizer;
 
 /**
  * Repetition heuristics: keyboard mashing and duplicated words are typical of
@@ -28,7 +29,7 @@ final readonly class RepetitionCheck implements SpamCheckInterface
             return CheckOutcome::ham($this->name(), 'disabled');
         }
 
-        $text = implode("\n", FieldFilter::forCheck($this->config, 'repetition')->select($data, $this->config));
+        $text = TextNormalizer::normalise(implode("\n", FieldFilter::forCheck($this->config, 'repetition')->select($data, $this->config)));
 
         if ($text === '') {
             return CheckOutcome::ham($this->name(), 'no text to scan');
@@ -39,7 +40,14 @@ final readonly class RepetitionCheck implements SpamCheckInterface
 
         $minRun = max(3, $this->config->int('repetition.min_run', 12));
         $runs = preg_match_all('/(\S)\1{' . ($minRun - 1) . ',}/u', $text, $matches);
-        if ($runs !== false && $runs > 0) {
+        if ($runs === false) {
+            return CheckOutcome::suspicious(
+                $this->name(),
+                max(1, $this->config->int('repetition.score', 25)),
+                'regex evaluation failed; repetition check cannot clear the text',
+            );
+        }
+        if ($runs > 0) {
             $hits += $runs;
             $evidence['runs'] = \array_slice($matches[0], 0, 5);
         }

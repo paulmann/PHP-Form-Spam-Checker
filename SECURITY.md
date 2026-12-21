@@ -4,7 +4,8 @@
 
 | Version | Supported |
 |---|---|
-| `2.6.x` | yes |
+| `2.6.1+` | yes |
+| `2.6.0` | upgrade to 2.6.1 (security fixes) |
 | `2.5.x` | security fixes only |
 | `2.4.x` and older | no — upgrade to 2.6 |
 
@@ -24,6 +25,15 @@ maintainer listed on the GitHub profile. Include:
 You will receive an acknowledgement within 72 hours and a remediation plan.
 
 ## Security model
+
+**2.6.1 hardening (see `docs/security-audit-2026-12.md`).** The Host header is
+validated as a DNS name and can never escape `config/sites`; replay targets are
+checked against the configured canonical host, not the recorded Host; array
+fields are flattened and scored; SQL/XSS checks inspect every field; the HTTP
+bridge ignores client-supplied IP/time unless explicitly trusted; X-Forwarded-For
+uses the rightmost untrusted hop; placeholder secrets are configuration errors;
+and `/tmp` state directories are created `0700` with owner/permission checks.
+Full list of fixed and residual findings: `docs/security-audit-2026-12.md`.
 
 The checker processes **untrusted input** from two layers: form submissions
 (fields, context) and, when the WAF is enabled, the whole HTTP request (method,

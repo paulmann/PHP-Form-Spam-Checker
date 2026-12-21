@@ -87,7 +87,7 @@ final class WafRequestTest extends TestCase
             get: [],
             post: [],
             cookie: [],
-            config: new Config(['ip' => ['trusted_proxies' => ['127.0.0.0/8']]]),
+            config: new Config(['ip' => ['trusted_proxies' => ['127.0.0.0/8', '10.0.0.0/8']]]),
         );
         self::assertSame('198.51.100.7', $behindProxy->ip);
 

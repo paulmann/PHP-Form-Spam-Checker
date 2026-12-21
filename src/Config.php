@@ -239,6 +239,12 @@ final class Config
             );
         }
 
+        if (Support\SecretStrength::isPlaceholder($secret)) {
+            throw new InvalidConfigException(
+                'time_trap.secret is still an example placeholder; generate a real secret with bin2hex(random_bytes(32)).',
+            );
+        }
+
         Support\SecretStrength::warnOnce('time_trap.secret', $secret);
 
         return $secret;
@@ -335,6 +341,10 @@ final class Config
             'fields' => [
                 'max_length' => 5000,
                 'exclude' => [],
+                // Score added when a request contains array-valued fields
+                // (name[]=...), which bots use to bypass per-field checks.
+                'array_penalty' => 10,
+                'oversized_penalty' => 30,
             ],
             // Client IP resolution. Proxy headers (CF-Connecting-IP, X-Real-IP,
             // X-Forwarded-For) are ignored unless REMOTE_ADDR is a trusted proxy.
@@ -343,6 +353,10 @@ final class Config
             // is accepted as an alias when this list is empty.
             'ip' => [
                 'trusted_proxies' => [],
+                // Which X-Forwarded-For entry is the client behind a trusted
+                // proxy: the rightmost address added by that proxy (safe default)
+                // or the legacy leftmost opt-in.
+                'xff_position' => 'rightmost',
             ],
             'honeypot' => [
                 'enabled' => true,
@@ -379,7 +393,9 @@ final class Config
                 'enabled' => true,
                 'max' => 8,
                 'window' => 900,
-                'per_form' => true,
+                // Count per IP by default; rotating the form id must not create
+                // a fresh bucket. Set true for per-form limits.
+                'per_form' => false,
                 'score' => 100,
             ],
             'keywords' => [
@@ -427,11 +443,14 @@ final class Config
                 'enabled' => true,
                 'spam_score' => 100,
                 'suspicious_score' => 40,
+                // Security checks scan every field by default.
+                'exclude' => [],
             ],
             'xss' => [
                 'enabled' => true,
                 'spam_score' => 100,
                 'suspicious_score' => 45,
+                'exclude' => [],
             ],
             'email' => [
                 'enabled' => true,
@@ -520,6 +539,9 @@ final class Config
                 // Cookie/Authorization are personal secrets: dropped unless
                 // an operator explicitly opts in. They are never replayed.
                 'store_headers_secrets' => false,
+                // Canonical hosts accepted as the replay target. Empty = use the
+                // configured site name; the request Host header is never trusted.
+                'allowed_hosts' => [],
             ],
             'endpoint' => [
                 'key' => '',
@@ -529,6 +551,10 @@ final class Config
                 // Hard caps for the HTTP bridge input; tightened in 2.6.0.
                 'max_body_bytes' => 65536,
                 'max_fields' => 100,
+                // Never trust context.ip / context.now from the JSON body unless
+                // the caller explicitly opts in (trusted backend behind a proxy).
+                'trust_client_ip' => false,
+                'trust_client_time' => false,
                 // Per-IP limit for the HTTP bridge (before authentication, so a
                 // brute-force attempt is throttled too).
                 'rate_limit' => [

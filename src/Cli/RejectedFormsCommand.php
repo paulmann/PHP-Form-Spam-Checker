@@ -9,6 +9,7 @@ use FormSpamChecker\Config;
 use FormSpamChecker\Integration\RejectedStore;
 use FormSpamChecker\Integration\ReplayRequest;
 use FormSpamChecker\Support\FileOwner;
+use FormSpamChecker\Support\TerminalSanitizer;
 use InvalidArgumentException;
 use Throwable;
 
@@ -884,7 +885,7 @@ final class RejectedFormsCommand
 
     private function emit(string $text): void
     {
-        ($this->out)($text);
+        ($this->out)(TerminalSanitizer::sanitize($text));
     }
 
     /**

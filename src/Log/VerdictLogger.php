@@ -64,6 +64,7 @@ final readonly class VerdictLogger
         $line = json_encode($record, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
 
         @file_put_contents($this->path, $line, FILE_APPEND | LOCK_EX);
+        @chmod($this->path, 0640);
     }
 
     private function ip(string $ip): ?string

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace FormSpamChecker\Bayes;
 
+use FormSpamChecker\Support\TextNormalizer;
 use InvalidArgumentException;
 
 /**
@@ -49,7 +50,7 @@ final readonly class UnicodeTokenizer implements TokenizerInterface
 
     public function tokenize(string $text): array
     {
-        $text = trim($text);
+        $text = TextNormalizer::normaliseForMatching($text);
 
         if ($text === '') {
             return [];
@@ -59,10 +60,9 @@ final readonly class UnicodeTokenizer implements TokenizerInterface
             $text = mb_substr($text, 0, $this->maxTextLength, 'UTF-8');
         }
 
-        $parts = preg_split('/[^\p{L}\p{Nd}]+/u', mb_strtolower($text, 'UTF-8'), -1, PREG_SPLIT_NO_EMPTY);
+        $parts = preg_split('/[^\p{L}\p{Nd}]+/u', $text, -1, PREG_SPLIT_NO_EMPTY);
 
         if (!\is_array($parts)) {
-            // Malformed UTF-8: refuse to guess, an empty bag scores as neutral.
             return [];
         }
 

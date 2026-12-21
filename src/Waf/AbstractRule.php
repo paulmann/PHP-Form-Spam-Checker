@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace FormSpamChecker\Waf;
 
 use FormSpamChecker\Config;
+use FormSpamChecker\Support\TextNormalizer;
 
 /**
  * Shared behaviour of the built-in rules: the enable switch, configurable
@@ -231,24 +232,7 @@ abstract class AbstractRule implements RuleInterface
      */
     final protected function decodedVariants(string $text): array
     {
-        $variants = [$text];
-
-        $raw = rawurldecode($text);
-        if ($raw !== $text) {
-            $variants[] = $raw;
-        }
-
-        $plain = urldecode($text);
-        if ($plain !== $text && $plain !== $raw) {
-            $variants[] = $plain;
-        }
-
-        $twice = rawurldecode($raw);
-        if ($twice !== $raw && !\in_array($twice, $variants, true)) {
-            $variants[] = $twice;
-        }
-
-        return $variants;
+        return TextNormalizer::decodeVariants($text);
     }
 
     /**
@@ -266,6 +250,17 @@ abstract class AbstractRule implements RuleInterface
         foreach ($this->decodedVariants($text) as $variant) {
             foreach ($patterns as $pattern) {
                 $result = @preg_match($pattern, $variant, $matches);
+
+                if ($result === false) {
+                    if (TextNormalizer::pregFailed()) {
+                        return [
+                            'pattern' => $pattern,
+                            'match' => 'regex evaluation failed',
+                        ];
+                    }
+
+                    continue;
+                }
 
                 if ($result !== 1) {
                     continue;

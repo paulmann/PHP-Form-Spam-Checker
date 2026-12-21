@@ -132,6 +132,12 @@ are `400` for invalid JSON, `403` for a wrong key, `405` for non-POST, `413` for
 The endpoint is stateless, does not echo submitted fields back, and compares the key in constant
 time; keep it on an internal interface or localhost.
 
+## CSRF is still your responsibility
+
+The checker rejects spam and abuse, but it is **not a CSRF protection**. Add a
+per-session CSRF token to every state-changing form and verify it before
+processing the submission; see `SECURITY.md` and `docs/security-audit-2026-12.md`.
+
 ## Runnable examples
 
 | Example | What it shows |

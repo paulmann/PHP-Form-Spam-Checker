@@ -67,6 +67,24 @@ final readonly class SpamPipeline
             }
         }
 
+        if ($data->hasArrayFields()) {
+            $penalty = max(0, $config->int('fields.array_penalty', 10));
+
+            if ($penalty > 0) {
+                $outcomes[] = CheckOutcome::suspicious('array_fields', $penalty, 'array-valued form field');
+                $score += $penalty;
+            }
+        }
+
+        if ($data->oversized) {
+            $penalty = max(0, $config->int('fields.oversized_penalty', 30));
+
+            if ($penalty > 0) {
+                $outcomes[] = CheckOutcome::suspicious('request_size', $penalty, 'request body exceeds the inspection budget');
+                $score += $penalty;
+            }
+        }
+
         return Verdict::fromOutcomes($outcomes, $config, $hardSpam, $score);
     }
 }

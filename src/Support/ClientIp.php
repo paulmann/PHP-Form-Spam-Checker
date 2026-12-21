@@ -47,10 +47,32 @@ final class ClientIp
         $forwarded = self::scalar($server['HTTP_X_FORWARDED_FOR'] ?? null);
 
         if ($forwarded !== '') {
-            foreach (explode(',', $forwarded) as $part) {
-                $candidate = self::validIp($part);
+            $parts = array_map(static fn(string $part): string => trim($part), explode(',', $forwarded));
 
-                if ($candidate !== '') {
+            if (strtolower($config->string('ip.xff_position', 'rightmost')) === 'leftmost') {
+                foreach ($parts as $part) {
+                    $candidate = self::validIp($part);
+
+                    if ($candidate !== '') {
+                        return $candidate;
+                    }
+                }
+            } else {
+                // Count from the right: the trusted proxy appends the address
+                // it saw, so the rightmost hop is the one it vouches for. A
+                // malformed hop on the way breaks the chain and falls back to
+                // REMOTE_ADDR instead of trusting attacker-controlled entries.
+                for ($i = \count($parts) - 1; $i >= 0; $i--) {
+                    $candidate = self::validIp($parts[$i]);
+
+                    if ($candidate === '') {
+                        return $remote;
+                    }
+
+                    if (self::isTrusted($candidate, $config)) {
+                        continue;
+                    }
+
                     return $candidate;
                 }
             }
@@ -89,12 +111,35 @@ final class ClientIp
 
             $entry = trim($entry);
 
-            if ($entry !== '' && self::isValidCidr($entry)) {
+            if ($entry !== '' && self::isValidCidr($entry) && !self::isCatchAll($entry)) {
                 $list[] = $entry;
             }
         }
 
         return array_values(array_unique($list));
+    }
+
+    /**
+     * A catch-all or unspecified entry would trust every peer and turn proxy
+     * headers into a full client-IP spoofing primitive.
+     */
+    private static function isCatchAll(string $cidr): bool
+    {
+        $parts = explode('/', $cidr, 2);
+        $subnet = $parts[0];
+        $prefix = $parts[1] ?? null;
+
+        if ($prefix !== null && (int) $prefix === 0) {
+            return true;
+        }
+
+        $bin = @inet_pton($subnet);
+
+        if ($bin === false) {
+            return true;
+        }
+
+        return $bin === str_repeat("\0", \strlen($bin));
     }
 
     public static function isTrusted(string $ip, Config $config): bool
@@ -180,7 +225,21 @@ final class ClientIp
 
         $bin = @inet_pton($value);
 
-        return $bin === false ? '' : (string) inet_ntop($bin);
+        if ($bin === false) {
+            return '';
+        }
+
+        // Canonicalise IPv4-mapped IPv6 (::ffff:203.0.113.1) to plain IPv4 so
+        // storage keys and CIDR comparisons do not treat it as a different IP.
+        if (\strlen($bin) === 16 && substr($bin, 0, 10) === str_repeat("\0", 10) && substr($bin, 10, 2) === "\xff\xff") {
+            $mapped = @inet_ntop(substr($bin, 12));
+
+            return \is_string($mapped) ? $mapped : '';
+        }
+
+        $canonical = @inet_ntop($bin);
+
+        return \is_string($canonical) ? $canonical : '';
     }
 
     private static function isValidCidr(string $cidr): bool

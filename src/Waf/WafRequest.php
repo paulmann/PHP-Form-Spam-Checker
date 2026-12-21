@@ -6,6 +6,7 @@ namespace FormSpamChecker\Waf;
 
 use FormSpamChecker\Config;
 use FormSpamChecker\Support\ClientIp;
+use FormSpamChecker\Support\TextNormalizer;
 
 /**
  * Immutable snapshot of one HTTP request as the WAF rules see it.
@@ -254,11 +255,17 @@ final readonly class WafRequest
      */
     public function scannableBody(): string
     {
-        if ($this->body === '' || $this->isMultipart() || $this->bodyIsBinary()) {
+        if ($this->body === '' || $this->isMultipart()) {
             return '';
         }
 
-        return $this->body;
+        $type = strtolower(trim(explode(';', $this->effectiveContentType())[0]));
+
+        if (preg_match('#^(application/octet-stream|image/|audio/|video/|font/)#', $type) === 1) {
+            return '';
+        }
+
+        return TextNormalizer::normalise($this->body);
     }
 
     public function timestamp(): int

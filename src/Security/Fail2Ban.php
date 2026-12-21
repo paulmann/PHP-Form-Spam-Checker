@@ -82,6 +82,7 @@ final class Fail2Ban
 
             $written = fwrite($handle, $line);
             flock($handle, LOCK_UN);
+            @chmod($this->logPath, 0640);
 
             return $written !== false && $written > 0;
         } finally {

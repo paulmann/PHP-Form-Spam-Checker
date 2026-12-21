@@ -693,6 +693,10 @@ site's config or state.
 
 ## Security
 
+> **CSRF note:** this library does not replace CSRF protection. Add a
+> per-session CSRF token to every state-changing form and verify it before
+> processing the submission (`SECURITY.md`, `docs/security-audit-2026-12.md`).
+
 - No network calls, `eval`, shell or deserialisation unless you explicitly
   enable a network check; every egress destination is listed in
   [SECURITY.md](SECURITY.md#network-egress).

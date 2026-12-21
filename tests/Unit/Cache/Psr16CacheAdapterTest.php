@@ -20,9 +20,14 @@ final class Psr16CacheAdapterTest extends TestCase
         $this->adapter = new Psr16CacheAdapter($this->cache);
     }
 
+    private function key(string $key = 'k'): string
+    {
+        return 'fsc-' . hash('sha256', $key);
+    }
+
     public function testGetReturnsTheStoredValue(): void
     {
-        $this->cache->values['k'] = ['score' => 42];
+        $this->cache->values[$this->key()] = ['score' => 42];
 
         self::assertSame(['score' => 42], $this->adapter->get('k'));
     }
@@ -32,19 +37,27 @@ final class Psr16CacheAdapterTest extends TestCase
         self::assertNull($this->adapter->get('missing'));
     }
 
+    public function testKeysWithReservedCharactersAreHashed(): void
+    {
+        $this->adapter->set('abuseipdb:203.0.113.7', 'v', 60);
+
+        self::assertArrayHasKey($this->key('abuseipdb:203.0.113.7'), $this->cache->values);
+        self::assertStringNotContainsString(':', array_key_first($this->cache->values) ?? '');
+    }
+
     public function testPositiveTtlIsForwardedAsAnInteger(): void
     {
         $this->adapter->set('k', 'v', 3600);
 
-        self::assertSame(3600, $this->cache->ttls['k']);
-        self::assertSame('v', $this->cache->values['k']);
+        self::assertSame(3600, $this->cache->ttls[$this->key()]);
+        self::assertSame('v', $this->cache->values[$this->key()]);
     }
 
     public function testZeroTtlMeansThePsr16DefaultLifetime(): void
     {
         $this->adapter->set('k', 'v', 0);
 
-        self::assertNull($this->cache->ttls['k']);
+        self::assertNull($this->cache->ttls[$this->key()]);
     }
 
     public function testHasAndDeleteDelegateToThePsr16Cache(): void
@@ -54,6 +67,6 @@ final class Psr16CacheAdapterTest extends TestCase
 
         $this->adapter->delete('k');
         self::assertFalse($this->adapter->has('k'));
-        self::assertArrayNotHasKey('k', $this->cache->values);
+        self::assertArrayNotHasKey($this->key(), $this->cache->values);
     }
 }

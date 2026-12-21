@@ -30,7 +30,7 @@ final class DataTest extends TestCase
         self::assertSame('Иван', $request->field('name'));
         self::assertSame('42', $request->field('count'));
         self::assertSame('1', $request->field('flag'));
-        self::assertSame('', $request->field('nested'));
+        self::assertSame('b', $request->field('nested'));
         self::assertSame('', $request->field('missing'));
         self::assertSame('', $request->field('empty'));
     }

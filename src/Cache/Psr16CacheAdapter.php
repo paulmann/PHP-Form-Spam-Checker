@@ -19,21 +19,30 @@ final readonly class Psr16CacheAdapter implements CacheInterface
 
     public function get(string $key): mixed
     {
-        return $this->cache->get($key);
+        return $this->cache->get(self::key($key));
     }
 
     public function set(string $key, mixed $value, int $ttl = 0): void
     {
-        $this->cache->set($key, $value, $ttl > 0 ? $ttl : null);
+        $this->cache->set(self::key($key), $value, $ttl > 0 ? $ttl : null);
     }
 
     public function has(string $key): bool
     {
-        return $this->cache->has($key);
+        return $this->cache->has(self::key($key));
     }
 
     public function delete(string $key): void
     {
-        $this->cache->delete($key);
+        $this->cache->delete(self::key($key));
+    }
+
+    /**
+     * PSR-16 reserves `:`, `/`, `@`, `{`, `}` and `\`; internal keys such as
+     * `abuseipdb:203.0.113.7` are hashed like Psr6CacheAdapter does.
+     */
+    private static function key(string $key): string
+    {
+        return 'fsc-' . hash('sha256', $key);
     }
 }

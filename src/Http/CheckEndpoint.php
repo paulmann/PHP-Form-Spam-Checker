@@ -176,7 +176,7 @@ final class CheckEndpoint
                 }
             }
 
-            return ['status' => 200, 'body' => $this->json($this->process($payload))];
+            return ['status' => 200, 'body' => $this->json($this->process($payload, $server))];
         } catch (JsonException) {
             return ['status' => 400, 'body' => $this->json(['status' => 'error', 'error' => 'invalid JSON'])];
         } catch (InvalidArgumentException $exception) {
@@ -192,12 +192,14 @@ final class CheckEndpoint
      * Check a decoded payload. Kept public and free of I/O for testability.
      *
      * @param  array<string, mixed> $payload
+     * @param  array<mixed>         $server  server array of the HTTP request, when called from respond()
      * @return array<string, mixed>
      */
-    public function process(array $payload): array
+    public function process(array $payload, array $server = []): array
     {
-        $formId = isset($payload['form']) && \is_string($payload['form']) && $payload['form'] !== ''
-            ? $payload['form']
+        $formValue = $payload['form'] ?? null;
+        $formId = \is_string($formValue) && preg_match('/^[A-Za-z0-9_.-]{1,64}$/', $formValue) === 1
+            ? $formValue
             : 'default';
 
         $fields = [];
@@ -254,9 +256,18 @@ final class CheckEndpoint
             $headers['referer'] = $referer;
         }
 
-        $ip = $context['ip'] ?? '';
-        if (!\is_string($ip)) {
-            $ip = '';
+        $contextIp = $context['ip'] ?? '';
+        if (!\is_string($contextIp) || filter_var(trim($contextIp), FILTER_VALIDATE_IP) === false) {
+            $contextIp = '';
+        }
+
+        if ($contextIp !== '' && $this->config->bool('endpoint.trust_client_ip', false)) {
+            $ip = trim($contextIp);
+        } elseif ($server !== []) {
+            $ip = ClientIp::resolve($server, $this->config);
+        } else {
+            // Direct library call (tests): no transport peer to resolve.
+            $ip = $contextIp;
         }
 
         $method = $context['method'] ?? 'POST';
@@ -274,6 +285,16 @@ final class CheckEndpoint
             $body = '';
         }
 
+        $now = null;
+        if (
+            $this->config->bool('endpoint.trust_client_time', false)
+            && isset($context['now'])
+            && \is_int($context['now'])
+            && abs($context['now'] - time()) <= 300
+        ) {
+            $now = $context['now'];
+        }
+
         $request = new RequestData(
             fields: $fields,
             ip: $ip,
@@ -281,13 +302,42 @@ final class CheckEndpoint
             method: $method,
             uri: $uri,
             body: $body,
-            now: isset($context['now']) && \is_int($context['now']) ? $context['now'] : null,
+            now: $now,
             formId: $formId,
         );
 
         $verdict = (new SpamChecker($this->config))->checkRequest($request);
 
-        return ['form' => $formId] + $verdict->toArray();
+        return $this->stripEvidence(['form' => $formId] + $verdict->toArray());
+    }
+
+    /**
+     * Do not echo submitted values or expected honeypot names back to the
+     * caller; detailed evidence stays in the server log.
+     *
+     * @param  array<string, mixed> $response
+     * @return array<string, mixed>
+     */
+    private function stripEvidence(array $response): array
+    {
+        $checks = $response['checks'] ?? null;
+
+        if (!\is_array($checks)) {
+            return $response;
+        }
+
+        foreach ($checks as $index => $check) {
+            if (!\is_array($check) || !\is_array($check['evidence'] ?? null)) {
+                continue;
+            }
+
+            unset($check['evidence']['match'], $check['evidence']['expected']);
+            $checks[$index] = $check;
+        }
+
+        $response['checks'] = $checks;
+
+        return $response;
     }
 
     public function isAuthorized(string $providedKey): bool

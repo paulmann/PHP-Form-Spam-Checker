@@ -24,6 +24,19 @@ final class SecretStrength
     private static array $logged = [];
 
     /**
+     * True for the example values shipped in documentation and config examples.
+     */
+    public static function isPlaceholder(string $secret): bool
+    {
+        $upper = strtoupper($secret);
+
+        return str_contains($upper, 'CHANGE-ME')
+            || str_contains($upper, 'DEMO-SECRET')
+            || str_contains($upper, 'YOUR-SECRET')
+            || str_contains($upper, 'YOUR_SECRET');
+    }
+
+    /**
      * Human-readable warning for a weak secret, or null when it is strong.
      */
     public static function warning(string $name, string $secret): ?string
@@ -37,6 +50,13 @@ final class SecretStrength
         if (str_contains(strtoupper($secret), 'CHANGE-ME')) {
             return \sprintf(
                 '%s still contains the example placeholder CHANGE-ME; generate a 64-character secret with bin2hex(random_bytes(32))',
+                $name,
+            );
+        }
+
+        if (self::isPlaceholder($secret)) {
+            return \sprintf(
+                '%s still contains an example placeholder; generate a 64-character secret with bin2hex(random_bytes(32))',
                 $name,
             );
         }

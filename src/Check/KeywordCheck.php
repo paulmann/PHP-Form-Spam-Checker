@@ -8,6 +8,7 @@ use FormSpamChecker\Config;
 use FormSpamChecker\Data\CheckOutcome;
 use FormSpamChecker\Data\RequestData;
 use FormSpamChecker\Support\FieldFilter;
+use FormSpamChecker\Support\TextNormalizer;
 
 /**
  * Spam-keyword scoring over the submitted text.
@@ -37,16 +38,24 @@ final readonly class KeywordCheck implements SpamCheckInterface
             return CheckOutcome::ham($this->name(), 'no text to scan');
         }
 
-        $text = mb_strtolower(implode("\n", $content));
+        $raw = implode("\n", $content);
+        $folded = TextNormalizer::foldConfusables($raw);
         $hits = [];
         $perHit = max(1, $this->config->int('keywords.per_hit', 12));
+        $pregFailed = false;
 
         foreach ($this->config->array('keywords.words', []) as $word) {
             if (!\is_string($word) || $word === '') {
                 continue;
             }
 
-            $count = substr_count($text, mb_strtolower($word));
+            $needle = TextNormalizer::foldConfusables($word);
+
+            if ($needle === '') {
+                continue;
+            }
+
+            $count = substr_count($folded, $needle);
             if ($count > 0) {
                 $hits[$word] = $count;
             }
@@ -57,9 +66,21 @@ final readonly class KeywordCheck implements SpamCheckInterface
                 continue;
             }
 
-            if (@preg_match($pattern, $text) === 1) {
+            $result = @preg_match($pattern, $raw);
+
+            if ($result === 1) {
                 $hits['regex:' . $pattern] = 1;
+            } elseif ($result === false) {
+                $pregFailed = true;
             }
+        }
+
+        if ($pregFailed && $hits === []) {
+            return CheckOutcome::suspicious(
+                $this->name(),
+                $perHit,
+                'regex evaluation failed; keyword check cannot clear the text',
+            );
         }
 
         if ($hits === []) {

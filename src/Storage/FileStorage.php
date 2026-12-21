@@ -30,8 +30,27 @@ final class FileStorage implements StorageInterface
         $this->directory = rtrim($directory, '/\\');
         $this->gcPercent = max(0, min(100, $gcPercent));
 
-        if (!is_dir($this->directory) && !@mkdir($this->directory, 0775, true) && !is_dir($this->directory)) {
-            throw new StorageException(\sprintf('Cannot create storage directory: %s', $this->directory));
+        if (!is_dir($this->directory)) {
+            if (!@mkdir($this->directory, 0700, true) && !is_dir($this->directory)) {
+                throw new StorageException(\sprintf('Cannot create storage directory: %s', $this->directory));
+            }
+            @chmod($this->directory, 0700);
+        } elseif (\function_exists('posix_geteuid')) {
+            $owner = @fileowner($this->directory);
+            if ($owner !== false && $owner !== posix_geteuid()) {
+                throw new StorageException(\sprintf(
+                    'Storage directory belongs to another user: %s',
+                    $this->directory,
+                ));
+            }
+
+            $perms = @fileperms($this->directory);
+            if ($perms !== false && basename($this->directory) === 'php-form-spam-checker' && ($perms & 0o007) !== 0) {
+                throw new StorageException(\sprintf(
+                    'Storage directory is writable by other users: %s (chmod 0700)',
+                    $this->directory,
+                ));
+            }
         }
 
         if (!is_writable($this->directory)) {
@@ -55,7 +74,7 @@ final class FileStorage implements StorageInterface
     {
         $file = $this->path($key);
 
-        if (!is_file($file)) {
+        if (is_link($file) || !is_file($file)) {
             return null;
         }
 
@@ -101,8 +120,32 @@ final class FileStorage implements StorageInterface
         }
 
         foreach ($files as $file) {
-            $raw = @file_get_contents($file);
+            if (is_link($file)) {
+                continue;
+            }
+
+            $mtime = @filemtime($file);
+
+            $handle = @fopen($file, 'rb');
+            if ($handle === false) {
+                continue;
+            }
+
+            try {
+                if (!flock($handle, LOCK_SH)) {
+                    continue;
+                }
+                $raw = stream_get_contents($handle);
+            } finally {
+                flock($handle, LOCK_UN);
+                fclose($handle);
+            }
+
             if ($raw === false) {
+                continue;
+            }
+
+            if ($raw === '' && $mtime !== false && $mtime > $now - 60) {
                 continue;
             }
 
@@ -124,6 +167,11 @@ final class FileStorage implements StorageInterface
     private function lockedUpdate(string $key, int $ttl, callable $mutator): int
     {
         $file = $this->path($key);
+
+        if (is_link($file)) {
+            throw new StorageException(\sprintf('Refusing to write through a symlink: %s', $file));
+        }
+
         $handle = @fopen($file, 'c+b');
 
         if ($handle === false) {

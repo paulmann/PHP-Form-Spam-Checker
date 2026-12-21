@@ -6,6 +6,7 @@ namespace FormSpamChecker\Data;
 
 use FormSpamChecker\Config;
 use FormSpamChecker\Support\ClientIp;
+use FormSpamChecker\Support\TextNormalizer;
 use NoDiscard;
 
 /**
@@ -34,6 +35,7 @@ final readonly class RequestData
         public string $body = '',
         public ?int $now = null,
         public string $formId = 'default',
+        public bool $oversized = false,
     ) {}
 
     public function hasField(string $name): bool
@@ -41,8 +43,13 @@ final readonly class RequestData
         return \array_key_exists($name, $this->fields);
     }
 
+    private const int MAX_ARRAY_DEPTH = 4;
+    private const int MAX_FIELD_BYTES = 20000;
+    private const int MAX_TOTAL_BYTES = 131072;
+
     /**
-     * Scalar field value as a trimmed string; arrays/objects become ''.
+     * Field value as a trimmed string. Arrays are flattened recursively so
+     * `name[]=спам` cannot slip past the checks; objects/other types become ''.
      */
     public function field(string $name): string
     {
@@ -50,14 +57,21 @@ final readonly class RequestData
             return '';
         }
 
-        $value = $this->fields[$name];
+        return trim($this->flattenValue($this->fields[$name], 0));
+    }
 
-        return match (true) {
-            \is_string($value) => trim($value),
-            \is_int($value), \is_float($value) => (string) $value,
-            \is_bool($value) => $value ? '1' : '',
-            default => '',
-        };
+    /**
+     * True when at least one top-level field (or nested value) is an array.
+     */
+    public function hasArrayFields(): bool
+    {
+        foreach ($this->fields as $value) {
+            if (self::containsArray($value, 0)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -68,26 +82,100 @@ final readonly class RequestData
     {
         $flip = array_fill_keys($exclude, true);
         $result = [];
+        $totalBytes = 0;
 
         foreach ($this->fields as $name => $value) {
             if (isset($flip[$name])) {
                 continue;
             }
 
-            if (\is_string($value)) {
-                $trimmed = trim($value);
-                if ($trimmed !== '') {
-                    $result[$name] = $trimmed;
-                }
+            if (\is_array($value)) {
+                $candidate = trim($this->flattenValue($value, 0));
+            } elseif (\is_string($value)) {
+                $candidate = trim(TextNormalizer::scrubUtf8($value));
+            } elseif (\is_int($value) || \is_float($value)) {
+                $candidate = (string) $value;
+            } else {
                 continue;
             }
 
-            if (\is_int($value) || \is_float($value)) {
-                $result[$name] = (string) $value;
+            if ($candidate === '') {
+                continue;
             }
+
+            $remaining = self::MAX_TOTAL_BYTES - $totalBytes;
+
+            if ($remaining <= 0) {
+                break;
+            }
+
+            if (\strlen($candidate) > $remaining) {
+                $candidate = mb_strcut($candidate, 0, $remaining);
+            }
+
+            $totalBytes += \strlen($candidate);
+            $result[$name] = $candidate;
         }
 
         return $result;
+    }
+
+    private function flattenValue(mixed $value, int $depth): string
+    {
+        if ($depth > self::MAX_ARRAY_DEPTH) {
+            return '';
+        }
+
+        if (\is_string($value)) {
+            return TextNormalizer::scrubUtf8($value);
+        }
+
+        if (\is_int($value) || \is_float($value)) {
+            return (string) $value;
+        }
+
+        if (\is_bool($value)) {
+            return $value ? '1' : '';
+        }
+
+        if (!\is_array($value)) {
+            return '';
+        }
+
+        $parts = [];
+
+        foreach ($value as $item) {
+            $part = trim($this->flattenValue($item, $depth + 1));
+
+            if ($part !== '') {
+                $parts[] = $part;
+            }
+        }
+
+        $joined = implode("\n", $parts);
+
+        return \strlen($joined) > self::MAX_FIELD_BYTES
+            ? mb_strcut($joined, 0, self::MAX_FIELD_BYTES)
+            : $joined;
+    }
+
+    private static function containsArray(mixed $value, int $depth): bool
+    {
+        if ($depth > self::MAX_ARRAY_DEPTH) {
+            return false;
+        }
+
+        if (\is_array($value)) {
+            foreach ($value as $item) {
+                if (self::containsArray($item, $depth + 1)) {
+                    return true;
+                }
+            }
+
+            return true;
+        }
+
+        return false;
     }
 
     /**
@@ -180,6 +268,7 @@ final readonly class RequestData
             $this->body,
             $this->now,
             $this->formId,
+            $this->oversized,
         );
     }
 
@@ -197,6 +286,7 @@ final readonly class RequestData
             $this->body,
             $this->now,
             $formId,
+            $this->oversized,
         );
     }
 
@@ -261,6 +351,11 @@ final readonly class RequestData
             $uri = '';
         }
 
+        $contentLength = $server['CONTENT_LENGTH'] ?? null;
+        $length = \is_int($contentLength)
+            ? $contentLength
+            : (\is_string($contentLength) && is_numeric($contentLength) ? (int) $contentLength : 0);
+
         return new self(
             fields: $post,
             ip: $ip,
@@ -271,6 +366,7 @@ final readonly class RequestData
             uri: $uri,
             body: '',
             formId: $formId,
+            oversized: $length > 8 * 1024 * 1024,
         );
     }
 

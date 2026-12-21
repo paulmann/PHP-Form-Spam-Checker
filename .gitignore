@@ -12,3 +12,6 @@ Thumbs.db
 !/config/sites/default.php
 !/config/sites/example.php
 /audit/
+/.gigatool/
+/.tmp/
+.tmp/

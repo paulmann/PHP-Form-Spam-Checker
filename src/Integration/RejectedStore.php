@@ -832,8 +832,8 @@ final class RejectedStore
     }
 
     /**
-     * @param  array<mixed>                                                                                                                                                                   $server
-     * @return array{method: string, uri: string, path: string, query: array<string, mixed>, query_string: string, scheme: string, host: string, url: string, headers: array<string, string>}
+     * @param  array<mixed>                                                                                                                                                                                            $server
+     * @return array{method: string, uri: string, path: string, query: array<string, mixed>, query_string: string, scheme: string, host: string, url: string, headers: array<string, string>, canonical_host?: string}
      */
     private function buildRequestInfo(RequestData|WafRequest $request, array $server): array
     {
@@ -845,6 +845,8 @@ final class RejectedStore
             $host = self::serverString($server, 'SERVER_NAME');
         }
 
+        $clientHost = self::cleanString($host, 255);
+        $canonicalHost = $this->canonicalHost($clientHost, $server);
         $scheme = self::scheme($server);
         $method = strtoupper($request->method !== '' ? $request->method : 'POST');
         $uri = $request->uri !== '' ? $request->uri : self::serverString($server, 'REQUEST_URI');
@@ -883,10 +885,66 @@ final class RejectedStore
             'query' => self::sanitizeFields(self::stringKeyed($query)),
             'query_string' => self::cleanString($queryString, 8192),
             'scheme' => $scheme,
-            'host' => self::cleanString($host, 255),
+            'host' => $clientHost,
             'url' => $host !== '' ? $scheme . '://' . $host . $uri : $uri,
             'headers' => $headers,
+            ...($canonicalHost !== '' && strcasecmp($canonicalHost, $clientHost) !== 0
+                ? ['canonical_host' => $canonicalHost]
+                : []),
         ];
+    }
+
+    /**
+     * Host the replay target is authorised against.
+     *
+     * The request Host header is attacker-controlled, so it must never be the
+     * only basis for "same host" in {@see ReplayRequest::checkTarget()}. The
+     * canonical host comes from the configured site or an explicit
+     * `rejected.allowed_hosts` allowlist; SERVER_NAME is the last resort.
+     *
+     * @param array<mixed> $server
+     */
+    private function canonicalHost(string $clientHost, array $server): string
+    {
+        $allowed = [];
+
+        foreach ($this->config->array('rejected.allowed_hosts', []) as $entry) {
+            if (\is_string($entry)) {
+                $normalised = strtolower(rtrim(trim($entry), '.'));
+                if (self::isHostName($normalised)) {
+                    $allowed[] = $normalised;
+                }
+            }
+        }
+
+        if ($allowed !== []) {
+            $client = strtolower(rtrim(trim($clientHost), '.'));
+
+            foreach ($allowed as $entry) {
+                if ($entry === $client) {
+                    return $entry;
+                }
+            }
+
+            return $allowed[0];
+        }
+
+        $site = strtolower(rtrim(trim($this->site), '.'));
+
+        if (str_contains($site, '.') && self::isHostName($site)) {
+            return $site;
+        }
+
+        $serverName = strtolower(rtrim(self::serverString($server, 'SERVER_NAME'), '.'));
+
+        return self::isHostName($serverName) && str_contains($serverName, '.') ? $serverName : '';
+    }
+
+    private static function isHostName(string $host): bool
+    {
+        return $host !== ''
+            && !str_contains($host, '..')
+            && filter_var($host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false;
     }
 
     /**
@@ -924,7 +982,7 @@ final class RejectedStore
                 continue;
             }
 
-            $headers[$lower] = self::cleanString($value, self::MAX_HEADER_VALUE_BYTES);
+            $headers[$lower] = str_replace(["\r", "\n", "\0"], '', self::cleanString($value, self::MAX_HEADER_VALUE_BYTES));
         }
 
         return $headers;
@@ -1238,15 +1296,30 @@ final class RejectedStore
      */
     private function update(string $id, callable $mutator): bool
     {
-        $record = $this->find($id);
+        $directory = $this->directory();
+        $lockPath = $directory . DIRECTORY_SEPARATOR . $id . '.lock';
+        $lock = @fopen($lockPath, 'c+b');
 
-        if ($record === null) {
+        if ($lock === false) {
             return false;
         }
 
-        $updated = $mutator($record);
+        try {
+            if (!flock($lock, LOCK_EX)) {
+                return false;
+            }
 
-        return $this->writeRecord($id, $updated, $this->directory());
+            $record = $this->find($id);
+
+            if ($record === null) {
+                return false;
+            }
+
+            return $this->writeRecord($id, $mutator($record), $directory);
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
     }
 
     /**
@@ -1268,6 +1341,12 @@ final class RejectedStore
 
     private function ensureDirectory(string $directory): bool
     {
+        if (self::isInsideDocumentRoot($directory)) {
+            error_log('[rejected] refusing to store personal data inside the web document root; move rejected.path outside DOCUMENT_ROOT');
+
+            return false;
+        }
+
         $root = \dirname($directory);
 
         foreach ([$root, $directory] as $path) {
@@ -1392,7 +1471,34 @@ final class RejectedStore
         return gmdate('Ymd\THis', $seconds)
             . \sprintf('%06d', $microseconds)
             . '-'
-            . bin2hex(random_bytes(4));
+            . bin2hex(random_bytes(16));
+    }
+
+    private static function isInsideDocumentRoot(string $directory): bool
+    {
+        $docroot = $_SERVER['DOCUMENT_ROOT'] ?? '';
+        if (!\is_string($docroot) || trim($docroot) === '') {
+            return false;
+        }
+
+        $root = realpath($docroot);
+        if ($root === false) {
+            return false;
+        }
+
+        $candidate = realpath($directory);
+        if ($candidate === false) {
+            $parent = realpath(\dirname($directory));
+            $candidate = $parent === false ? $directory : $parent . DIRECTORY_SEPARATOR . basename($directory);
+        }
+
+        $prefix = rtrim($root, '/\\') . DIRECTORY_SEPARATOR;
+
+        if (DIRECTORY_SEPARATOR === '\\') {
+            return str_starts_with(strtolower($candidate), strtolower($prefix));
+        }
+
+        return str_starts_with($candidate, $prefix);
     }
 
     private static function isValidId(string $id): bool

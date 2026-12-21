@@ -97,7 +97,7 @@ final class Patterns
             '/<\s*iframe\b/i',
             '/<\s*object\b/i',
             '/<\s*embed\b/i',
-            '/<\s*svg\b[^>]*\bon\w+\s*=/i',
+            '/<\s*svg\b[^>]*+\bon\w+\s*=/i',
             '/\bjavascript\s*:/i',
             '/\bvbscript\s*:/i',
             '/\bon(?:error|load|click|mouseover|mouseout|focus|blur|submit|change|input|animationstart|toggle)\s*=/i',
@@ -105,7 +105,7 @@ final class Patterns
             '/\bwindow\s*\.\s*location\b/i',
             '/\beval\s*\(\s*(?:atob|unescape|decodeURIComponent)/i',
             '/\bdata\s*:\s*text\/html/i',
-            '/<\s*img\b[^>]*\bonerror\s*=/i',
+            '/<\s*img\b[^>]*+\bonerror\s*=/i',
         ];
     }
 
@@ -119,7 +119,7 @@ final class Patterns
         return [
             '/&#(?:0*60|x0*3c|0*62|x0*3e);?/i',
             '/%\s*3c\s*script/i',
-            '/<\s*(?:style|link|meta|base)\b[^>]*(?:http-equiv|expression|url\s*\()/i',
+            '/<\s*(?:style|link|meta|base)\b[^>]*+(?:http-equiv|expression|url\s*\()/i',
             '/(?:srcdoc|formaction|onpointer|ontouch|onfocusin)\s*=/i',
         ];
     }

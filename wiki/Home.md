@@ -8,9 +8,12 @@ and why (`README.md`, opening paragraph).
 
 ![PHP Form Spam Checker](https://github.com/paulmann/PHP-Form-Spam-Checker/raw/main/assets/social-preview.png)
 
-The current release is **2.6.0** (2026-12-20, `CHANGELOG.md`, section `[2.6.0]`): security release —
-fail-closed HTTP endpoint, trusted-proxy client IP, secret strength warnings, nonce-bound JS
-challenge, PHP 8.5.14. Version 2.5 (2026-12-19, section `[2.5.0]`) fixed honeypot autofill false
+The current release is **2.6.1** (2026-12-21, `CHANGELOG.md`, section `[2.6.1]`): security release —
+41 external-audit findings (6 High, 15 Medium) closed: Host-traversal guard, canonical replay
+host, array-field visibility, SQL/XSS field coverage, untrusted HTTP-bridge context, deploy-script
+validation, rightmost XFF, URI/WAF decoding hardening; see `docs/security-audit-2026-12.md`.
+Version 2.6.0 (2026-12-20) delivered the fail-closed HTTP endpoint, trusted-proxy client IP, secret
+strength warnings, nonce-bound JS challenge and PHP 8.5.14. Version 2.5 (2026-12-19) fixed honeypot autofill false
 positives; 2.4 (2026-12-16, section `[2.4.0]`) added per-field language rules, host aliases and
 `bin/spam-doctor`; 2.3 turned an oversized body into a reject; 2.2 added the registry of rejected
 forms; 2.1 added the firewall bridge and deployment hardening:

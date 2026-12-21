@@ -31,7 +31,7 @@ return [
         // Generate a 64-character secret with bin2hex(random_bytes(32)) and keep
         // it in the environment, never in the repository. Shorter than 16
         // characters is a configuration error; shorter than 32 logs a warning.
-        'secret' => getenv('SPAM_CHECKER_SECRET') ?: 'CHANGE-ME-at-least-16-random-characters',
+        'secret' => getenv('SPAM_CHECKER_SECRET') ?: '',
         'min_seconds' => 2,
         'max_seconds' => 604800, // 7 days: cached pages stay usable
     ],

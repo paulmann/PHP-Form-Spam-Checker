@@ -6,6 +6,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.6.1] - 2026-12-21
+
+### Security
+
+- **External security audit (z.ai, 41 findings: 6 High, 15 Medium, 20 Low) remediated.** Full report and cross-check against the PHP-Shield self-audit (64 findings across five reviews): `docs/security-audit-2026-12.md`.
+- **Host header cannot escape config/sites (H-1).** `SiteConfig` validates DNS-style host names, sends invalid hosts to `default.php`, verifies `realpath` containment and strips `..` from slugs.
+- **Replay target is authorised by the canonical site host (H-2).** `RejectedStore` records `canonical_host`/`rejected.allowed_hosts`; `ReplayRequest::checkTarget()` no longer trusts a Host header controlled by the spammer.
+- **Array fields are visible to every check (H-3).** `RequestData` flattens arrays (depth ≤ 4, 20 KiB) and adds `fields.array_penalty` (10).
+- **SQL/XSS checks scan every field (H-4).** Global `fields.exclude` no longer hides payloads; explicit `sql_injection.exclude`/`xss.exclude` default to empty.
+- **HTTP bridge no longer trusts client IP/time/form (H-5).** Server time and transport IP are used unless `endpoint.trust_client_ip`/`trust_client_time` are explicitly enabled (false by default); `form` is validated; `rate_limit.per_form` defaults to false.
+- **Deployment script validates arguments (H-6).** `init-site-state.sh` checks slug, user and group, never re-chowns existing paths, creates shared dirs `1775` and logs `0640`.
+- **Medium hardening (M-1…M-15).** Rightmost untrusted X-Forwarded-For hop; catch-all proxies and IPv4-mapped IPv6 handling; UTF-8 scrub and regex-failure fallback; WAF JSON-escape/HTML-entity decoding; URI normalization for skip/match; narrower honeypot autofill guard; placeholder secrets rejected; state directory permissions and symlink checks; terminal output sanitizer; CRLF strip in replay; sticky shared dirs; CSRF warning; 128 KiB total text cap and possessive patterns; NFKC/Cf normalization; oversized bodies scored.
+- **Low-risk fixes.** RejectedStore update lock, safer GC, multipart MIME sanitisation, SHA-pinned GitHub Actions, hashed PSR-16 keys, endpoint evidence stripping, `0640` logs, docroot refusal for rejected registry, 16-byte record IDs, symlink refusal, replay response cap.
+
 ## [2.6.0] - 2026-12-20
 
 ### Added
@@ -466,7 +480,8 @@ Changed).
   `Data\RequestData`, returning `Data\CheckOutcome` (see
   `docs/MIGRATION-1-to-2.md`).
 
-[Unreleased]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.6.0...HEAD
+[Unreleased]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.6.1...HEAD
+[2.6.1]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.6.0...v2.6.1
 [2.6.0]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.3.0...v2.4.0

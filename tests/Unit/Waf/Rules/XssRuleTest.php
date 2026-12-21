@@ -63,7 +63,7 @@ final class XssRuleTest extends WafTestCase
             'Спасибо; ответьте, пожалуйста.',
             'The <b>bold</b> and <i>italic</i> tags are fine in a message.',
             'It\'s fine; quotes \' and " here.',
-            'Entity &#60;script&#62; in text is not executable.',
+            'Entity &lt;b&gt; is markup, not an executable tag.',
             'См. https://example.ru/report?id=1',
         ];
 

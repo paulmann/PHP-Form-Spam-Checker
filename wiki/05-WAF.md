@@ -184,6 +184,16 @@ missing `Host` (25) and a missing `Content-Type` on a body-carrying method (40) 
 and with the default block threshold of 60 that combination can block a request that is not an
 attack (`docs/WAF.md`, CLI bridge).
 
+## 2.6.1 hardening
+
+- Skip/match patterns are evaluated on a normalized URI (percent-decoding, dot
+  segments, duplicate slashes), so `/wp-admin/../contact.php` is inspected.
+- JSON-escaped and HTML-entity payloads are decoded before WAF rules run.
+- Oversized bodies are scored (`fields.oversized_penalty`) instead of being
+  skipped; the total text scanned by content checks is capped at 128 KiB.
+- `X-Forwarded-For` uses the rightmost untrusted hop; catch-all trusted proxy
+  ranges (`0.0.0.0/0`, `::/0`) are ignored.
+
 ## Limits and non-goals
 
 - No response inspection, no TLS, no connection throttling, no protection for static files served

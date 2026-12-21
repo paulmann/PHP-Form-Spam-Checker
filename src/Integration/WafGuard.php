@@ -12,6 +12,7 @@ use FormSpamChecker\SpamChecker;
 use FormSpamChecker\Storage\FileStorage;
 use FormSpamChecker\Storage\MemoryStorage;
 use FormSpamChecker\Storage\StorageInterface;
+use FormSpamChecker\Support\UriNormalizer;
 use FormSpamChecker\Waf\Waf;
 use FormSpamChecker\Waf\WafFinding;
 use FormSpamChecker\Waf\WafRequest;
@@ -237,8 +238,13 @@ final class WafGuard
             return false;
         }
 
+        $rawUri = $request->uri;
+        $rawPath = $request->path();
+        $normalizedUri = UriNormalizer::normalize($rawUri);
+        $normalizedPath = UriNormalizer::normalize($rawPath);
+
         foreach ($this->skip as $pattern) {
-            if ($this->matches($pattern, $request->uri) || $this->matches($pattern, $request->path())) {
+            if ($this->matches($pattern, $normalizedUri) || $this->matches($pattern, $normalizedPath)) {
                 return false;
             }
         }
@@ -248,7 +254,12 @@ final class WafGuard
         }
 
         foreach ($this->match as $pattern) {
-            if ($this->matches($pattern, $request->uri) || $this->matches($pattern, $request->path())) {
+            if (
+                $this->matches($pattern, $rawUri)
+                || $this->matches($pattern, $rawPath)
+                || $this->matches($pattern, $normalizedUri)
+                || $this->matches($pattern, $normalizedPath)
+            ) {
                 return true;
             }
         }

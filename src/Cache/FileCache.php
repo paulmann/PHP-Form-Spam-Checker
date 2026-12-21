@@ -21,8 +21,21 @@ final readonly class FileCache implements CacheInterface
     {
         $this->directory = rtrim($directory, '/\\');
 
-        if (!is_dir($this->directory) && !@mkdir($this->directory, 0775, true) && !is_dir($this->directory)) {
-            throw new StorageException('Cannot create cache directory: ' . $this->directory);
+        if (!is_dir($this->directory)) {
+            if (!@mkdir($this->directory, 0700, true) && !is_dir($this->directory)) {
+                throw new StorageException('Cannot create cache directory: ' . $this->directory);
+            }
+            @chmod($this->directory, 0700);
+        } elseif (\function_exists('posix_geteuid')) {
+            $owner = @fileowner($this->directory);
+            if ($owner !== false && $owner !== posix_geteuid()) {
+                throw new StorageException('Cache directory belongs to another user: ' . $this->directory);
+            }
+
+            $perms = @fileperms($this->directory);
+            if ($perms !== false && basename($this->directory) === 'php-form-spam-checker' && ($perms & 0o007) !== 0) {
+                throw new StorageException('Cache directory is writable by other users: ' . $this->directory . ' (chmod 0700)');
+            }
         }
 
         if (!is_writable($this->directory)) {
@@ -34,7 +47,7 @@ final readonly class FileCache implements CacheInterface
     {
         $path = $this->path($key);
 
-        if (!is_file($path)) {
+        if (is_link($path) || !is_file($path)) {
             return null;
         }
 
@@ -72,6 +85,11 @@ final readonly class FileCache implements CacheInterface
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
 
         $path = $this->path($key);
+
+        if (is_link($path)) {
+            throw new StorageException('Refusing to write through a cache symlink: ' . $path);
+        }
+
         $temporary = $path . '.' . bin2hex(random_bytes(6)) . '.tmp';
 
         if (file_put_contents($temporary, $payload) === false) {
@@ -100,6 +118,10 @@ final readonly class FileCache implements CacheInterface
 
         $now = time();
         foreach ($files as $file) {
+            if (is_link($file)) {
+                continue;
+            }
+
             $raw = @file_get_contents($file);
             if ($raw === false) {
                 continue;

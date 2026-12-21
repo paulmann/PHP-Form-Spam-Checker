@@ -39,7 +39,7 @@ install -d -m 755 -o root -g www-data "$DEST_DIR/config/sites"
 # Runtime directories: keep existing ownership; create them only when absent.
 for dir in "$DEST_DIR/var" "$DEST_DIR/var/sites" "$DEST_DIR/var/log"; do
     if [[ ! -d "$dir" ]]; then
-        install -d -m 775 -o root -g www-data "$dir"
+        install -d -m 1775 -o root -g www-data "$dir"
     fi
 done
 

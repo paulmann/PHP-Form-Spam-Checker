@@ -205,7 +205,11 @@ final readonly class ReplayRequest
      */
     public static function checkTarget(array $record, ?string $url, bool $allowHostChange): ?string
     {
-        $originalHost = self::hostOf(self::originalUrl($record));
+        $request = \is_array($record['request'] ?? null) ? $record['request'] : [];
+        $canonical = \is_string($request['canonical_host'] ?? null)
+            ? strtolower(rtrim(trim($request['canonical_host']), '.'))
+            : '';
+        $originalHost = $canonical !== '' ? $canonical : self::hostOf(self::originalUrl($record));
         $target = $url !== null && $url !== '' ? $url : self::originalUrl($record);
 
         if ($target === '') {
@@ -283,7 +287,7 @@ final readonly class ReplayRequest
         $lines = [];
 
         foreach ($this->headers as $name => $value) {
-            $lines[] = $name . ': ' . $value;
+            $lines[] = self::sanitizeHeader($name) . ': ' . self::sanitizeHeader($value);
         }
 
         $context = stream_context_create([
@@ -305,7 +309,7 @@ final readonly class ReplayRequest
         if ($transport !== null) {
             [$body, $responseHeaders] = $transport();
         } else {
-            $body = @file_get_contents($this->url, false, $context);
+            $body = @file_get_contents($this->url, false, $context, 0, 2001);
             // PHP 8.5 deprecates the magic $http_response_header variable.
             $responseHeaders = http_get_last_response_headers() ?? [];
         }
@@ -378,7 +382,11 @@ final readonly class ReplayRequest
                 continue;
             }
 
-            $headers[ucwords($lower, '-')] = $value;
+            $clean = self::sanitizeHeader($value);
+
+            if ($clean !== '') {
+                $headers[ucwords($lower, '-')] = $clean;
+            }
         }
 
         return $headers;
@@ -469,9 +477,14 @@ final readonly class ReplayRequest
                 throw new RuntimeException('Cannot read stored upload: ' . $file['path']);
             }
 
+            $type = self::sanitizeHeader($file['type']);
+            if ($type === '' || preg_match('~^[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+$~', $type) !== 1) {
+                $type = 'application/octet-stream';
+            }
+
             $body .= '--' . $boundary . "\r\n"
                 . 'Content-Disposition: form-data; name="file"; filename="' . self::quote($file['name']) . '"' . "\r\n"
-                . 'Content-Type: ' . $file['type'] . "\r\n\r\n"
+                . 'Content-Type: ' . $type . "\r\n\r\n"
                 . $contents . "\r\n";
         }
 
@@ -521,6 +534,11 @@ final readonly class ReplayRequest
 
     private static function quote(string $value): string
     {
-        return str_replace(['"', "\r", "\n"], ['%22', '', ''], $value);
+        return str_replace(['"', "\r", "\n", "\0"], ['%22', '', '', ''], $value);
+    }
+
+    private static function sanitizeHeader(string $value): string
+    {
+        return trim(str_replace(["\r", "\n", "\0"], '', $value));
     }
 }

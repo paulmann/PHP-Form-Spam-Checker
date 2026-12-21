@@ -6,6 +6,7 @@ namespace FormSpamChecker\Behavioral;
 
 use FormSpamChecker\Config;
 use FormSpamChecker\Data\RequestData;
+use FormSpamChecker\Support\EmailAddress;
 use FormSpamChecker\Support\SecretStrength;
 use NoDiscard;
 
@@ -111,6 +112,10 @@ final readonly class Honeypot
             return null;
         }
 
+        if (!self::looksLikeAutofillValue($value)) {
+            return null;
+        }
+
         $needle = mb_strtolower($value, 'UTF-8');
         $honeypotNames = array_fill_keys($this->checkedStaticFields(), true);
         $honeypotNames[$honeypotField] = true;
@@ -131,12 +136,29 @@ final readonly class Honeypot
                 continue;
             }
 
+            if (!self::looksLikeAutofillValue($candidate)) {
+                continue;
+            }
+
             if (mb_strtolower($candidate, 'UTF-8') === $needle) {
                 return $name;
             }
         }
 
         return null;
+    }
+
+    /**
+     * Only e-mail- or phone-shaped values are plausible browser autofill; a
+     * duplicated arbitrary string (bot-groomed input) keeps the honeypot armed.
+     */
+    private static function looksLikeAutofillValue(string $value): bool
+    {
+        if (EmailAddress::fromValue($value) !== '') {
+            return true;
+        }
+
+        return preg_match('/^\+?[0-9][0-9\s().-]{6,}$/', trim($value)) === 1;
     }
 
     /**
@@ -205,6 +227,10 @@ final readonly class Honeypot
     {
         $secret = $this->config->string('behavioral.honeypot.secret');
 
+        if ($secret !== '' && SecretStrength::isPlaceholder($secret)) {
+            $secret = '';
+        }
+
         if ($secret === '') {
             // The shared deployment secret is a reasonable default: a site
             // that signs its time-trap tokens already has a strong secret, and
@@ -212,6 +238,9 @@ final readonly class Honeypot
             // configuration (the same fallback JsChallenge uses; documented
             // since 2.0 but missing in the code until 2.5.0).
             $secret = $this->config->string('time_trap.secret');
+            if (SecretStrength::isPlaceholder($secret)) {
+                return '';
+            }
         } else {
             SecretStrength::warnOnce('behavioral.honeypot.secret', $secret);
         }
