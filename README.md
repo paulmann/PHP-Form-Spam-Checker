@@ -1,4 +1,4 @@
-# PHP Form Spam Checker 2.6.0
+# PHP Form Spam Checker 2.6.1
 
 > **Read in:** English · [Русский](README.ru.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [中文](README.zh.md) · [हिन्दी](README.hi.md)
 
@@ -19,7 +19,7 @@ with which scores, and why.
 [**Wiki**](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) · [**Docs**](https://github.com/paulmann/PHP-Form-Spam-Checker/tree/main/docs) · [**Releases**](https://github.com/paulmann/PHP-Form-Spam-Checker/releases) · [**Changelog**](CHANGELOG.md) · [**Issues**](https://github.com/paulmann/PHP-Form-Spam-Checker/issues) · [**Security**](SECURITY.md) · [**For agents**](AGENTS.md) · [**Русская версия**](README.ru.md)
 
 > **Documentation status.** The counts in this README were measured from the
-> repository tree on 2026-12-20 (version 2.6.0); the command that produced each
+> repository tree on 2026-12-21 (version 2.6.1); the command that produced each
 > figure is named beside it. Long-form guides live in the
 > [Wiki](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) and in `docs/`;
 > the non-interactive contract for agents is [`AGENTS.md`](AGENTS.md).
@@ -28,6 +28,7 @@ with which scores, and why.
 
 ## Contents
 
+- [What changed in 2.6.1](#what-changed-in-261)
 - [What changed in 2.6.0](#what-changed-in-260)
 - [What changed in 2.5.0](#what-changed-in-250)
 - [What changed in 2.4.0](#what-changed-in-240)
@@ -59,6 +60,35 @@ with which scores, and why.
 - [License](#license)
 
 ---
+
+## What changed in 2.6.1
+
+2.6.1 is a security release that closes the external audit of 2.6.0 (41 findings:
+6 High, 15 Medium, 20 Low) and the applicable classes from the PHP-Shield
+self-audit.
+
+- **Host and config safety.** `SiteConfig` validates the Host as a DNS name,
+  sends invalid hosts to `default.php` and refuses files outside `config/sites`;
+  replay targets are authorised by the canonical site host, not the request Host.
+- **Input is visible.** Array fields are flattened and scored
+  (`fields.array_penalty`, default 10); SQL/XSS checks inspect every field;
+  oversized requests get `fields.oversized_penalty` (30); text is capped at
+  128 KiB.
+- **Trusted context.** The HTTP bridge ignores `context.ip`/`context.now` unless
+  `endpoint.trust_client_ip`/`trust_client_time` are explicitly enabled; `form`
+  is validated; `rate_limit.per_form` defaults to false; `X-Forwarded-For` uses
+  the rightmost untrusted hop (`ip.xff_position`, default `rightmost`).
+- **Decoding and replay.** WAF decodes JSON escapes and HTML entities; URI
+  skip/match is normalised; SQL/XSS checks scan URL-decoded variants; replay
+  strips CRLF from headers and multipart MIME types; CLI output is sanitised.
+- **Secrets and state.** `CHANGE-ME`/`demo-secret`/`your-secret` are configuration
+  errors; state directories are created `0700` with owner/permission and symlink
+  checks; `config/spam-checker.example.php` no longer ships a fallback secret.
+- **Docs.** Audit report and residual backlog:
+  [docs/security-audit-2026-12.md](docs/security-audit-2026-12.md); defaults:
+  [docs/CONFIG.md](docs/CONFIG.md).
+
+See [CHANGELOG.md](CHANGELOG.md) and [SECURITY.md](SECURITY.md).
 
 ## What changed in 2.6.0
 
@@ -316,17 +346,17 @@ yet — see [docs/CHECKS.md](docs/CHECKS.md#dkim).
 
 ## By the numbers
 
-Measured from the repository tree on 2026-12-20 at commit `304b0e5`; each figure
+Measured from the repository tree on 2026-12-21 at commit `350e69f`; each figure
 names the command that produced it.
 
 | Surface | Count | Measured from |
 |---|---|---|
-| PHP source files / lines | 104 / 15,774 | `find src -name '*.php'` and `wc -l` over `src/` |
+| PHP source files / lines | 107 / 16,625 | `find src -name '*.php'` and `wc -l` over `src/` |
 | Pipeline checks | 20 | files in `src/Check/` minus `SpamCheckInterface.php` |
 | WAF rules | 9 | files in `src/Waf/Rules/` |
-| Test methods | 721 | `public function test` declarations under `tests/` |
-| Test suite | 725 tests / 3,042 assertions | `php vendor/bin/phpunit` on 2026-12-20 (PHPUnit 13.4.5) |
-| English documentation pages | 7 | `docs/*.md` excluding `*.ru.md` |
+| Test methods | 734 | `public function test` declarations under `tests/` |
+| Test suite | 738 tests / 3,101 assertions | `php vendor/bin/phpunit` on 2026-12-21 (PHPUnit 13.4.5) |
+| English documentation pages | 8 | `docs/*.md` excluding `*.ru.md` |
 | Runtime Composer dependencies | 0 | `require` in `composer.json` (PHP extensions only) |
 | Supported PHP | 8.5.14+ | `require.php` in `composer.json`; CI matrix `8.5.14` |
 
@@ -697,6 +727,10 @@ site's config or state.
 > per-session CSRF token to every state-changing form and verify it before
 > processing the submission (`SECURITY.md`, `docs/security-audit-2026-12.md`).
 
+- **2.6.1 hardening:** Host/config traversal, replay to a foreign host, array
+  fields, security-check field coverage, untrusted HTTP-bridge context,
+  placeholder secrets and `/tmp` state are fixed; see
+  [docs/security-audit-2026-12.md](docs/security-audit-2026-12.md).
 - No network calls, `eval`, shell or deserialisation unless you explicitly
   enable a network check; every egress destination is listed in
   [SECURITY.md](SECURITY.md#network-egress).
@@ -727,6 +761,7 @@ site's config or state.
 | [docs/CHECKS.md](docs/CHECKS.md) | check semantics, scores, false positives, custom checks |
 | [docs/WAF.md](docs/WAF.md) | threat model, rules matrix, rollout, deployment, CLI bridge |
 | [docs/REJECTED-FORMS.md](docs/REJECTED-FORMS.md) | registry of rejected forms: record format, `bin/rejected-forms`, replay, retention |
+| [docs/security-audit-2026-12.md](docs/security-audit-2026-12.md) | external security audit: 41 findings, fixes and residual backlog |
 | [docs/INTEGRATION.md](docs/INTEGRATION.md) / [docs/INTEGRATION.ru.md](docs/INTEGRATION.ru.md) | wiring guide (EN/RU) |
 | [docs/MIGRATION-1-to-2.md](docs/MIGRATION-1-to-2.md) | 1.x → 2.0 compatibility and rollback |
 | [SECURITY.md](SECURITY.md) | security model, egress, secrets |

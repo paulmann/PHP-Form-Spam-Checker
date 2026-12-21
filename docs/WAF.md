@@ -430,7 +430,10 @@ never contains the whole body or a whole field value.
   fields, cookies and a text body. They are the same in `monitor` and `block`
   mode, so monitor-mode timing is representative.
 - The body is read once and truncated at `waf.max_body_bytes` (default 1 MiB).
-  Multipart and binary bodies are skipped by content rules.
+  Text bodies are UTF-8/NUL-scrubbed and scanned as raw, URL-decoded, HTML-entity
+  and JSON-string variants (bounded, 2.6.1); multipart uploads and binary content
+  types are skipped by content rules. A `preg_*` failure is a finding, not a
+  pass.
 - No DNS, HTTP or storage I/O happens unless `ip_reputation` has an injected
   check or `rate_limit` has an injected storage.
 - `rate_limit` costs one storage increment per inspected request; `ip_reputation`
@@ -502,6 +505,29 @@ function inspect(request) {
 ```
 
 Treat `status = "error"` (and a missing answer) as fail open.
+
+## 2.6.1 hardening
+
+- **Decoded variants.** Content rules scan the raw text plus `rawurldecode` /
+  `urldecode` variants (up to two passes), HTML-entity-decoded text and string
+  values extracted from a JSON body (depth ≤ 8). A payload such as
+  `{"comment":"\u003cscript\u003e…"}` is therefore detected by `xss`.
+- **Normalised URI.** `waf_skip` / `waf_match` patterns are evaluated on a
+  normalised URI (percent-decoding, `.`/`..` collapse, duplicate slashes); skip
+  matching uses the normalised path, so `/wp-admin/../contact.php` is inspected
+  instead of being skipped.
+- **Text bodies.** `WafRequest::scannableBody()` scrubs invalid UTF-8, strips NUL
+  bytes and scans textual bodies; multipart uploads and binary content types
+  (`application/octet-stream`, image/audio/video/font) are still skipped.
+- **Fail-safe regex.** A `preg_*` backtrack/UTF-8/internal failure is reported as
+  a finding (`regex evaluation failed`), not silently treated as clean.
+- **Trusted proxies.** `X-Forwarded-For` uses the rightmost untrusted hop
+  (`ip.xff_position`, default `rightmost`); malformed chains fall back to
+  `REMOTE_ADDR` and catch-all CIDRs are ignored (`docs/CONFIG.md`).
+- **HTTP bridge.** `bin/waf-check`/`public/check.php` output strips `match` and
+  `expected` evidence entries from JSON responses (2.6.1).
+- Technical rejects (`413` for an oversized body) still never escalate to
+  Fail2Ban; see [Fail2Ban](#fail2ban).
 
 ## Limits and non-goals
 

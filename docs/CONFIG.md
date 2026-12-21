@@ -23,6 +23,7 @@ upgrades.
 - [Honeypot, traps and autofill (2.5.0)](#honeypot-traps-and-autofill-250)
 - [Client IP and trusted proxies (2.6.0)](#client-ip-and-trusted-proxies-260)
 - [HTTP endpoint security (2.6.0)](#http-endpoint-security-260)
+- [Security defaults (2.6.1)](#security-defaults-261)
 - [Registry of rejected forms (2.2)](#registry-of-rejected-forms-22)
 
 ## Accessing configuration in code
@@ -60,12 +61,15 @@ guards therefore read the same file.
     // Proxy headers are ignored unless REMOTE_ADDR is a trusted proxy.
     'ip' => [
         'trusted_proxies' => [],   // IPs / CIDR ranges; empty = REMOTE_ADDR is the client
+        'xff_position' => 'rightmost', // rightmost untrusted XFF hop (2.6.1); leftmost = legacy
     ],
 
     // ------------------------------------------------------------------ input
     'fields' => [
         'max_length' => 5000,  // kept for compatibility; see length.max
-        'exclude' => [],       // extra field names never inspected as user content
+        'exclude' => [],       // extra field names excluded from text heuristics (not SQL/XSS, 2.6.1)
+        'array_penalty' => 10,      // score when a field is an array (2.6.1)
+        'oversized_penalty' => 30,  // score for a request body above the 8 MiB guard budget (2.6.1)
     ],
 
     // ------------------------------------------------------------ behavioural
@@ -121,7 +125,7 @@ guards therefore read the same file.
         'enabled' => true,
         'max' => 8,
         'window' => 900,             // seconds
-        'per_form' => true,
+        'per_form' => false,         // 2.6.1: per-IP by default; true = per-form legacy buckets
         'score' => 100,
     ],
     'keywords' => [
@@ -148,11 +152,13 @@ guards therefore read the same file.
         'enabled' => true,
         'spam_score' => 100,
         'suspicious_score' => 40,
+        'exclude' => [],             // explicit opt-in only; fields.exclude does NOT apply (2.6.1)
     ],
     'xss' => [
         'enabled' => true,
         'spam_score' => 100,
         'suspicious_score' => 45,
+        'exclude' => [],             // explicit opt-in only; fields.exclude does NOT apply (2.6.1)
     ],
     'email' => [
         'enabled' => true,
@@ -308,12 +314,15 @@ guards therefore read the same file.
         'store_files' => false,      // copy uploads (needed for a multipart replay)
         'capture_suspicious' => false,   // also keep "suspicious" (never blocked)
         'store_headers_secrets' => false,// keep Cookie/Authorization (never replayed)
+        'allowed_hosts' => [],       // 2.6.1: canonical replay hosts; empty = configured site
     ],
     'endpoint' => [
         'key' => '',                 // shared key (X-Spam-Checker-Key); 64 hex from random_bytes(32)
         'require_key' => true,       // fail closed: no key -> 503 (set false only for local dev)
         'max_body_bytes' => 65536,   // 64 KiB
         'max_fields' => 100,
+        'trust_client_ip' => false,  // 2.6.1: ignore context.ip from JSON unless enabled
+        'trust_client_time' => false,// 2.6.1: ignore context.now from JSON unless enabled
         'rate_limit' => [
             'enabled' => true,
             'max' => 30,             // requests per window per client IP, checked before the key
@@ -400,10 +409,18 @@ goes out). Storage drivers: `file` (flock-protected JSON files) and `memory`.
 
 ## Field exclusions
 
-These fields are never treated as user content (honeypot, tokens, technical
-selects): `website`, `_fs_hp`, `_fs_ts`, `consent`, `promo`, `tariff`, `device`,
-`devices`, `users`, `term`, `model`, `serial`, `verification`,
-`verificationUntil`. Add project-specific names with `fields.exclude`.
+These fields are excluded from the **text heuristics** (`keywords`, `links`,
+`length`, `repetition`, `language`): `website`, `_fs_hp`, `_fs_ts`, `consent`,
+`promo`, `tariff`, `device`, `devices`, `users`, `term`, `model`, `serial`,
+`verification`, `verificationUntil`. Add project-specific names with
+`fields.exclude`.
+
+Since 2.6.1 the security checks (`sql_injection`, `xss`) **ignore
+`fields.exclude`** and inspect every field — including `website`, `consent`,
+`model` and `users`. Use the explicit `sql_injection.exclude` / `xss.exclude`
+lists (both default to `[]`) to drop a field from a security check; they are
+opt-in because the default exclusion list is public knowledge and was used to
+bypass signature detection.
 
 Dynamic honeypot names (`_hp_<hash>`) and JS challenge fields (`_js`,
 `_js_token`) are excluded automatically by the checks that need it; the
@@ -434,7 +451,8 @@ rules, see below) accept the same selector:
 - `keywords.scan_fields` is still honoured as the legacy include-only list and
   is used when `keywords.fields` gives no include list.
 - Security checks (`xss`, `sql_injection`) ignore these selectors and scan
-  every field that is not globally excluded.
+  **every** field; `fields.exclude` does not apply (2.6.1). Use
+  `sql_injection.exclude` / `xss.exclude` for an explicit exception.
 
 ## Logging
 
@@ -632,11 +650,13 @@ honeypot fields with the visitor's e-mail, and the submission was rejected as
   `honeypot.fields`.
 - **Autofill echo guard.** `honeypot.autofill_guard` (default `true`): when a
   filled honeypot value equals the value of a non-honeypot field (ignoring case
-  and surrounding space, at least 3 characters), the fill is treated as
-  autofill, not abuse: `honeypot` and `dynamic_honeypot` return HAM with reason
+  and surrounding space, at least 3 characters) **and** the value looks like an
+  e-mail address or phone number (2.6.1), the fill is treated as autofill, not
+  abuse: `honeypot` and `dynamic_honeypot` return HAM with reason
   `honeypot value duplicates field "email" (autofill ignored)` and evidence
-  `autofill_ignored` / `autofill_field`. A unique bot value is still hard spam;
-  set the guard to `false` for the blind behaviour.
+  `autofill_ignored` / `autofill_field`. A duplicated arbitrary string (for
+  example `John Smith` in both `name` and `website`) no longer disarms the
+  honeypot; set the guard to `false` for the blind behaviour.
 - The rendered inputs carry autofill opt-out attributes: `autocomplete="off"`,
   `autocapitalize="off"`, `spellcheck="false"`, `data-lpignore="true"`,
   `data-1p-ignore="true"`, `data-bwignore="true"`, `data-form-type="other"`.
@@ -647,7 +667,7 @@ honeypot fields with the visitor's e-mail, and the submission was rejected as
 | `honeypot.fields` | `['_fs_hp']` | rendered in static mode and checked |
 | `honeypot.traps` | `['website']` | checked only; legacy bot traps, never rendered |
 | `honeypot.score` | `100` | hard spam score of a filled honeypot |
-| `honeypot.autofill_guard` | `true` | ignore a honeypot value duplicating a real field's value |
+| `honeypot.autofill_guard` | `true` | ignore an e-mail/phone-shaped honeypot value duplicating a real field's value (2.6.1) |
 | `behavioral.honeypot.dynamic` | `true` | rotating `_hp_<12 hex>` names when a secret is available |
 | `behavioral.honeypot.secret` | `''` | own secret (≥16 chars); falls back to `time_trap.secret` |
 | `behavioral.honeypot.missing_score` | `10` | dynamic mode: neither expected field posted |
@@ -657,19 +677,31 @@ For a static `index.html` (no PHP-rendered fields) keep
 `behavioral.honeypot.dynamic = false`, use a neutral hidden field name — avoid
 `website` — and rely on the autofill guard for the rest.
 
-## Client IP and trusted proxies (2.6.0)
+## Client IP and trusted proxies (2.6.0, hardened in 2.6.1)
 
 Proxy headers (`X-Forwarded-For`, `X-Real-IP`, `CF-Connecting-IP`) are sent by the
 client and are therefore untrusted unless the request came from your own reverse
 proxy. They are **ignored by default**: the client IP is `REMOTE_ADDR`. List the
 proxy addresses or CIDR ranges in `ip.trusted_proxies` (IPv4 or IPv6; a single
 string is accepted; `waf.trusted_proxies` works as an alias when the main list
-is empty). Only when `REMOTE_ADDR` matches that list is the first valid header
-address used: `CF-Connecting-IP`, then `X-Real-IP`, then the first valid
-non-empty `X-Forwarded-For` entry. Malformed entries are ignored.
+is empty). Catch-all / unspecified entries (`0.0.0.0/0`, `::/0`, `0.0.0.0`, `::`)
+are dropped.
+
+Only when `REMOTE_ADDR` matches that list is a header address accepted:
+`CF-Connecting-IP`, then `X-Real-IP`, then `X-Forwarded-For`. Since 2.6.1 the
+default `ip.xff_position = rightmost` walks `X-Forwarded-For` from the right and
+takes the first hop that is not itself a trusted proxy (the address added by the
+nearest trusted proxy); a malformed hop breaks the chain and falls back to
+`REMOTE_ADDR`. `ip.xff_position = leftmost` restores the legacy left-most parse
+for compatibility, but is unsafe behind an append-mode nginx
+(`proxy_add_x_forwarded_for`). IPv4-mapped IPv6 addresses are canonicalised to
+plain IPv4 for storage keys and CIDR matching.
 
 ```php
-'ip' => ['trusted_proxies' => ['127.0.0.1', '10.0.0.0/8']], // local nginx / cloudflare ranges
+'ip' => [
+    'trusted_proxies' => ['127.0.0.1', '10.0.0.0/8'], // local nginx / cloudflare ranges
+    'xff_position' => 'rightmost',                     // default; leftmost is legacy opt-in
+],
 ```
 
 The resolver is used by `Context::fromServer()`, `RequestData::fromGlobals()`,
@@ -687,11 +719,37 @@ while the list is empty.
 | `endpoint.require_key` | `true` | fail closed: with an empty key every request gets `503` and an `error_log()` line; `false` keeps the legacy open endpoint and logs a warning (trusted local use only) |
 | `endpoint.max_body_bytes` | `65536` | request body cap (was 256 KiB before 2.6.0) |
 | `endpoint.max_fields` | `100` | field count cap (was 200 before 2.6.0); context headers are capped at 50 entries of 8 KiB |
+| `endpoint.trust_client_ip` | `false` | 2.6.1: ignore `context.ip` from the JSON body unless explicitly enabled; otherwise use the transport IP (with `ip.trusted_proxies`) |
+| `endpoint.trust_client_time` | `false` | 2.6.1: ignore `context.now` unless enabled (when enabled, only ±300 s from server time is accepted) |
 | `endpoint.rate_limit.enabled` | `true` | per-IP limiter for the HTTP bridge |
 | `endpoint.rate_limit.max` / `window` | `30` / `60` | requests per window per client IP; checked before authentication; `429` with `Retry-After` |
 
 A storage failure disables the limiter fail-open and is logged; internal errors
 return a generic `internal error` envelope while details stay in `error_log()`.
+`form` is validated against `[A-Za-z0-9_.-]{1,64}` (anything else becomes
+`default`), and `match`/`expected` evidence entries are stripped from the JSON
+response (2.6.1). A per-session CSRF token is still the application's
+responsibility; the endpoint does not replace CSRF protection.
+
+## Security defaults (2.6.1)
+
+2.6.1 closes the 2026-12 external audit (41 findings: 6 High, 15 Medium, 20 Low)
+and applicable PHP-Shield classes. Full report:
+[security-audit-2026-12.md](security-audit-2026-12.md).
+
+| Area | 2.6.1 default / behaviour |
+|---|---|
+| `fields.array_penalty` / `fields.oversized_penalty` | `10` / `30`; arrays are flattened (depth ≤ 4, 20 KiB), oversized FormGuard requests are scored instead of skipped |
+| `ip.xff_position` | `rightmost`; malformed chain → `REMOTE_ADDR`; catch-all CIDR entries dropped |
+| `endpoint.trust_client_ip` / `trust_client_time` | `false` |
+| `rate_limit.per_form` | `false` (per-IP bucket) |
+| `sql_injection.exclude` / `xss.exclude` | `[]`; both checks scan every field and URL-decoded variants |
+| total text scanned by content checks | 128 KiB cap |
+| `rejected.allowed_hosts` | `[]`; replay authorised against the canonical site host, never the recorded Host |
+| secrets | `CHANGE-ME`/`demo-secret`/`your-secret` are `InvalidConfigException` placeholders |
+| state directories | `FileStorage`/`FileCache` create `0700`, refuse foreign owners/overly open default dirs and symlinks |
+| `config/spam-checker.example.php` | no fallback secret; set `SPAM_CHECKER_SECRET` |
+| WAF | JSON-escape/HTML-entity decoding, URI normalization for skip/match, NUL/UTF-8 scrub, evidence hidden in bridge output |
 
 ## Registry of rejected forms (2.2)
 
@@ -712,10 +770,14 @@ format, CLI and operational notes.
 | `rejected.store_files` | `false` | copy uploads next to the record so a replay can be multipart |
 | `rejected.capture_suspicious` | `false` | also store `suspicious` verdicts (they never block, so `would_reject=false`) |
 | `rejected.store_headers_secrets` | `false` | keep Cookie/Authorization for inspection; they are never replayed |
+| `rejected.allowed_hosts` | `[]` | 2.6.1: canonical hosts accepted as a replay target; empty = configured site; the recorded request Host is never trusted |
 
 The registry deliberately stores personal data: it is not pseudonymised like the
 verdict log (`log.pii` stays `false`). Access control is the filesystem
 (`0700`/`0600`, `.htaccess` deny) plus the CLI's masked output (`--reveal` to
 override), and the retention window. The derived root is a top-level `var/rejected`
 tree, separate from the per-site counter/cache tree, so permissions, backup and
-retention can be managed independently.
+retention can be managed independently. Since 2.6.1 a `rejected.path` resolving
+inside `DOCUMENT_ROOT` is refused, record IDs carry 16 random bytes, updates are
+serialised with a lock file, stored/replayed headers strip CRLF/NUL, and the
+record keeps `canonical_host` when it differs from the request Host.

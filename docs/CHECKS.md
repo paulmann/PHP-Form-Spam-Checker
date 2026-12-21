@@ -59,10 +59,12 @@ are caught, but FormProtector never renders it).
   autofill magnet (level2.ru, 2026-12-19: the entered e-mail landed in `website`
   and `_fs_hp` and scored 100). Two defences: `honeypot.autofill_guard`
   (default `true`) ignores a honeypot value that duplicates a non-honeypot
-  field's value (case-insensitive, ≥ 3 characters) with reason
-  `honeypot value duplicates field "email" (autofill ignored)`, and the
-  rendered inputs carry `data-lpignore`, `data-1p-ignore`, `data-bwignore`,
-  `data-form-type="other"`, `autocapitalize="off"`, `spellcheck="false"`.
+  field's value (case-insensitive, ≥ 3 characters) **and looks like an e-mail
+  address or phone number** (2.6.1) with reason `honeypot value duplicates field
+  "email" (autofill ignored)`, and the rendered inputs carry `data-lpignore`,
+  `data-1p-ignore`, `data-bwignore`, `data-form-type="other"`,
+  `autocapitalize="off"`, `spellcheck="false"`. A duplicated arbitrary string
+  (for example `John Smith` in `name` and `website`) does not disarm the trap.
   Prefer the dynamic honeypot (below): it renders an opaque rotating name
   instead of any static list.
 - **Config:** `honeypot.fields`, `honeypot.traps`, `honeypot.score` (100),
@@ -90,10 +92,11 @@ rendered form, a blind bot posts only its own fields.
   `time_trap.secret` therefore gets the rotating `_hp_<12 hex>` field rendered
   and the check active; the static list is rendered only when dynamic mode is
   off or no secret exists at all.
-- A filled field whose value duplicates a non-honeypot field's value is an
-  autofill echo, not spam: `honeypot.autofill_guard` (default `true`) returns
-  HAM with reason `honeypot value duplicates field "email" (autofill ignored)`
-  and evidence `autofill_field`.
+- A filled field whose value duplicates a non-honeypot field's value **and is
+  e-mail/phone-shaped** is an autofill echo, not spam (2.6.1):
+  `honeypot.autofill_guard` (default `true`) returns HAM with reason `honeypot
+  value duplicates field "email" (autofill ignored)` and evidence
+  `autofill_field`.
 - With `dynamic = false` the static list is checked instead
   (`behavioral.honeypot.static`, falling back to 1.x `honeypot.fields`): a
   filled field is hard spam (unless it is an autofill echo), a missing one is
@@ -139,8 +142,9 @@ Case-insensitive substring match against a table of automation markers
 ### rate_limit
 
 Increments a per-IP counter in durable storage; exceeding `max` inside
-`window` seconds is a hard spam verdict. Counters are per form unless
-`per_form = false`.
+`window` seconds is a hard spam verdict. Since 2.6.1 counters are per IP by
+default (`rate_limit.per_form = false`); set `per_form = true` for the legacy
+per-form buckets.
 
 - **False positives:** shared corporate NAT and retries. Keep `max` above the
   real retry count (default 8/15 min) and set `per_form` for busy forms.
@@ -164,7 +168,11 @@ only.
 
 - **False positives:** an engineer describing a query. Weak patterns are
   intentionally low-scoring (40); strong patterns are 100.
-- **Config:** `sql_injection.spam_score`, `suspicious_score`.
+- **2.6.1:** every field is scanned, including URL-decoded variants of each
+  value; `fields.exclude` does not hide a field from this check, use the
+  dedicated `sql_injection.exclude` (default `[]`).
+- **Config:** `sql_injection.spam_score`, `suspicious_score`,
+  `sql_injection.exclude`.
 
 ### xss
 
@@ -174,7 +182,26 @@ suspicious.
 
 - **False positives:** a user pasting HTML e-mail content; adjust the threshold
   or disable the weak patterns for that form.
-- **Config:** `xss.spam_score` (100), `suspicious_score` (45).
+- **2.6.1:** every field is scanned, including URL-decoded variants;
+  `fields.exclude` does not hide a field from this check, use `xss.exclude`
+  (default `[]`).
+- **Config:** `xss.spam_score` (100), `suspicious_score` (45),
+  `xss.exclude`.
+
+### Input handling and limits (2.6.1)
+
+- **Arrays.** Nested arrays in request fields are flattened for scanning (up to
+  depth 4 and 20 KiB per field); a field that is an array adds
+  `fields.array_penalty` (default 10) instead of being silently skipped.
+- **Oversized requests.** A FormGuard submission above `endpoint.max_body_bytes`
+  is scored with `fields.oversized_penalty` (default 30) instead of bypassing
+  the pipeline.
+- **Scan cap.** Content checks scan at most 128 KiB of text per submission;
+  fields beyond the cap are not inspected.
+- **Normalisation.** Values are normalised (HTML entities, JSON escapes,
+  control/NUL characters) before pattern matching, so encoded and split payloads
+  are matched as their plain form. See [CONFIG.md](CONFIG.md#security-defaults-261)
+  for the corresponding defaults.
 
 ### links
 

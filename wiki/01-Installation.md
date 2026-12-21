@@ -2,7 +2,7 @@
 
 The library is one PHP package with three entry points — a plain library, drop-in includes for a
 shared server module, and CLI bridges — and no runtime dependency. "Installed" means the autoloader
-resolves `FormSpamChecker\`, `php -v` reports PHP 8.5, and one probe returns a verdict.
+resolves `FormSpamChecker\`, `php -v` reports PHP 8.5.14 or newer, and one probe returns a verdict.
 
 ## Requirements
 
@@ -23,7 +23,7 @@ composer require paulmann/php-form-spam-checker
 To pin the release in an automated deployment:
 
 ```bash
-composer require paulmann/php-form-spam-checker:2.4.0
+composer require paulmann/php-form-spam-checker:2.6.1
 ```
 
 Both commands are quoted from `AGENTS.md`, section Download; the package name is

@@ -72,16 +72,20 @@ in 2.0:
   `HMAC-SHA-256(secret, formId|hourBucket)`; the current and previous hour are
   accepted.
 
-### Client IP and trusted proxies (2.6.0)
+### Client IP and trusted proxies (2.6.0, tightened in 2.6.1)
 
 - Proxy headers (`X-Forwarded-For`, `X-Real-IP`, `CF-Connecting-IP`) are
   attacker-controlled: any client can send them. They are **ignored by default**
   and the client IP is always `REMOTE_ADDR`.
 - Only when `REMOTE_ADDR` matches an entry of `ip.trusted_proxies` (an IP or
   CIDR range, IPv4 or IPv6; `waf.trusted_proxies` is accepted as an alias when
-  the main list is empty) does the resolver take the first valid header
-  address: `CF-Connecting-IP`, then `X-Real-IP`, then the first valid,
-  non-empty entry of `X-Forwarded-For`. Malformed entries are ignored.
+  the main list is empty) does the resolver take a header address:
+  `CF-Connecting-IP`, then `X-Real-IP`, then `X-Forwarded-For`. Since 2.6.1 the
+  default `ip.xff_position = rightmost` walks `X-Forwarded-For` from the right
+  and takes the first hop that is not itself a trusted proxy; a malformed hop
+  breaks the chain and falls back to `REMOTE_ADDR`. Catch-all/unspecified
+  trusted-proxy entries (`0.0.0.0/0`, `::/0`, `0.0.0.0`, `::`) are refused, and
+  IPv4-mapped IPv6 addresses are canonicalised to IPv4.
 - This applies to `Context::fromServer()`, `RequestData::fromGlobals()`, the WAF
   (`WafRequest::fromGlobals()`), `FormGuard`/`WafGuard` and the endpoint rate
   limiter. A site behind nginx on localhost or behind Cloudflare must list its
@@ -104,6 +108,11 @@ in 2.0:
   fail-open and is logged.
 - Input caps: `endpoint.max_body_bytes` (64 KiB, was 256 KiB), `endpoint.max_fields`
   (100, was 200), at most 50 context headers of 8 KiB each.
+- Since 2.6.1 `context.ip` and `context.now` from the JSON body are ignored unless
+  `endpoint.trust_client_ip` / `endpoint.trust_client_time` are explicitly
+  enabled (when time trust is enabled only ±300 s is accepted); `form` must
+  match `[A-Za-z0-9_.-]{1,64}`. The response strips `match`/`expected` evidence
+  entries instead of echoing submitted values or expected honeypot names.
 - Internal error details (paths, exception messages) stay in the server log;
   the client receives `{"status":"error","error":"internal error"}` and invalid
   JSON gets a generic message. Responses are encoded with

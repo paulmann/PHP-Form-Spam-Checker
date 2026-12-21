@@ -161,6 +161,21 @@ Keep `log_path` writable by the PHP user. Site configurations default it to
 `var/log/sites/<site>.f2b.log`; the module default is `storage/fail2ban.log` (`docs/CONFIG.md`,
 Fail2Ban and auto-ban (2.1)).
 
+## 2.6.1 notes
+
+- **Which IP is banned.** Behind a trusted proxy, `X-Forwarded-For` uses the rightmost untrusted
+  hop (`ip.xff_position`, default `rightmost`); a malformed chain falls back to `REMOTE_ADDR`, and
+  catch-all trusted-proxy ranges are ignored. This is the address written to `PHPFSC BAN ip=…` and
+  counted by `autoban`.
+- **Technical rejects never escalate.** An oversized body (`waf.max_body_bytes`) is a `413`
+  reject and produces no `PHPFSC BAN` line; only escalating abuse findings reach Fail2Ban and the
+  application auto-ban.
+- **Log permissions.** `bin/spam-doctor` and the deploy scripts create verdict and Fail2Ban logs
+  `0640`; the guard logs are still best-effort and fail open.
+- **Replay safety.** `bin/rejected-forms replay` verifies the target against the canonical site
+  host (`rejected.allowed_hosts` can extend it) and strips CRLF from replayed headers; the literal
+  client Host recorded in a rejected submission is never trusted as the replay target.
+
 ## Next
 
 - [Integration](07-Integration) — where `guard.php` sits and how a site is configured.

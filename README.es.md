@@ -1,4 +1,4 @@
-# PHP Form Spam Checker 2.6.0
+# PHP Form Spam Checker 2.6.1
 
 > **Leer en:** [English](README.md) · [Русский](README.ru.md) · Español · [Deutsch](README.de.md) · [中文](README.zh.md) · [हिन्दी](README.hi.md)
 
@@ -19,7 +19,7 @@ comprobaciones se activaron, con qué puntuaciones y por qué.
 [**Wiki**](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) · [**Documentación**](https://github.com/paulmann/PHP-Form-Spam-Checker/tree/main/docs) · [**Versiones**](https://github.com/paulmann/PHP-Form-Spam-Checker/releases) · [**Registro de cambios**](CHANGELOG.md) · [**Incidencias**](https://github.com/paulmann/PHP-Form-Spam-Checker/issues) · [**Seguridad**](SECURITY.md) · [**Para agentes**](AGENTS.md) · [**Versión en ruso**](README.ru.md)
 
 > **Estado de la documentación.** Las cifras de este README se midieron a partir del
-> árbol del repositorio el 2026-12-20 (versión 2.6.0); el comando que produjo cada
+> árbol del repositorio el 2026-12-21 (versión 2.6.1); el comando que produjo cada
 > cifra se indica junto a ella. Las guías extensas están en la
 > [Wiki](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) y en `docs/`;
 > el contrato no interactivo para agentes es [`AGENTS.md`](AGENTS.md).
@@ -28,6 +28,7 @@ comprobaciones se activaron, con qué puntuaciones y por qué.
 
 ## Contenido
 
+- [Novedades de 2.6.1](#novedades-de-261)
 - [Novedades de 2.6.0](#novedades-de-260)
 - [Novedades de 2.5.0](#novedades-de-250)
 - [Novedades de 2.4.0](#novedades-de-240)
@@ -59,6 +60,38 @@ comprobaciones se activaron, con qué puntuaciones y por qué.
 - [Licencia](#licencia)
 
 ---
+
+## Novedades de 2.6.1
+
+2.6.1 es una versión de seguridad que cierra la auditoría externa de 2.6.0
+(41 hallazgos: 6 High, 15 Medium, 20 Low) y las clases aplicables de la
+autoauditoría de PHP-Shield.
+
+- **Seguridad de Host y configuración.** `SiteConfig` valida el Host como nombre
+  DNS, envía hosts inválidos a `default.php` y no sale de `config/sites`; el
+  destino de replay se autoriza con el host canónico del sitio, no con el Host de
+  la petición.
+- **Las entradas son visibles.** Los campos array se aplanan y puntúan
+  (`fields.array_penalty`, 10 por defecto); SQL/XSS inspeccionan todos los
+  campos; las peticiones sobredimensionadas reciben `fields.oversized_penalty`
+  (30); el texto total se limita a 128 KiB.
+- **Contexto de confianza.** El puente HTTP ignora `context.ip`/`context.now`
+  salvo que se activen `endpoint.trust_client_ip`/`trust_client_time`; `form` se
+  valida; `rate_limit.per_form` es false por defecto; `X-Forwarded-For` usa el
+  salto no confiable más a la derecha (`ip.xff_position`, `rightmost`).
+- **Decodificación y replay.** El WAF decodifica escapes JSON y entidades HTML;
+  skip/match normaliza la URI; SQL/XSS revisan variantes URL-decodificadas;
+  replay elimina CRLF de cabeceras y tipos MIME multipart; la salida CLI se
+  sanitiza.
+- **Secretos y estado.** `CHANGE-ME`/`demo-secret`/`your-secret` son errores de
+  configuración; los directorios de estado se crean `0700` con comprobación de
+  propietario/permisos y symlinks; `config/spam-checker.example.php` ya no
+  incluye secreto de reserva.
+- **Documentación.** Informe y backlog residual:
+  [docs/security-audit-2026-12.md](docs/security-audit-2026-12.md); valores por
+  defecto: [docs/CONFIG.md](docs/CONFIG.md).
+
+Véase [CHANGELOG.md](CHANGELOG.md) y [SECURITY.md](SECURITY.md).
 
 ## Novedades de 2.6.0
 
@@ -323,17 +356,17 @@ del flujo — consulta [docs/CHECKS.md](docs/CHECKS.md#dkim).
 
 ## En cifras
 
-Medido a partir del árbol del repositorio el 2026-12-20 en el commit `304b0e5`; cada cifra
+Medido a partir del árbol del repositorio el 2026-12-21 en el commit `350e69f`; cada cifra
 indica el comando que la generó.
 
 | Superficie | Cantidad | Medido con |
 |---|---|---|
-| Archivos / líneas de código PHP | 104 / 15,774 | `find src -name '*.php'` y `wc -l` sobre `src/` |
+| Archivos / líneas de código PHP | 107 / 16,625 | `find src -name '*.php'` y `wc -l` sobre `src/` |
 | Comprobaciones del flujo | 20 | archivos en `src/Check/` menos `SpamCheckInterface.php` |
 | Reglas WAF | 9 | archivos en `src/Waf/Rules/` |
-| Métodos de prueba | 721 | declaraciones `public function test` en `tests/` |
-| Suite de pruebas | 725 pruebas / 3,042 aserciones | `php vendor/bin/phpunit` el 2026-12-20 (PHPUnit 13.4.5) |
-| Páginas de documentación en inglés | 7 | `docs/*.md` excluyendo `*.ru.md` |
+| Métodos de prueba | 734 | declaraciones `public function test` en `tests/` |
+| Suite de pruebas | 738 pruebas / 3,101 aserciones | `php vendor/bin/phpunit` el 2026-12-21 (PHPUnit 13.4.5) |
+| Páginas de documentación en inglés | 8 | `docs/*.md` excluyendo `*.ru.md` |
 | Dependencias de Composer en tiempo de ejecución | 0 | `require` en `composer.json` (solo extensiones PHP) |
 | PHP compatible | 8.5.14+ | `require.php` en `composer.json`; matriz de CI `8.5.14` |
 
@@ -703,6 +736,14 @@ apuntar a la configuración ni al estado de un sitio de producción.
 
 ## Seguridad
 
+> **Nota CSRF:** esta biblioteca no sustituye la protección CSRF. Añada un token
+> CSRF de sesión a cada formulario que cambie estado y verifíquelo antes de
+> procesarlo (`SECURITY.md`, `docs/security-audit-2026-12.md`).
+
+- **Endurecimiento 2.6.1:** Host/config traversal, replay a host ajeno, campos
+  array, `fields.exclude` en comprobaciones de seguridad, contexto no confiable
+  del puente HTTP, secretos marcador y estado en `/tmp` quedan corregidos; véase
+  [docs/security-audit-2026-12.md](docs/security-audit-2026-12.md).
 - Sin llamadas de red, `eval`, shell ni deserialización a menos que actives explícitamente
   una comprobación de red; cada destino de salida se enumera en
   [SECURITY.md](SECURITY.md#network-egress).
@@ -733,6 +774,7 @@ apuntar a la configuración ni al estado de un sitio de producción.
 | [docs/CHECKS.md](docs/CHECKS.md) | semántica de las comprobaciones, puntuaciones, falsos positivos, comprobaciones personalizadas |
 | [docs/WAF.md](docs/WAF.md) | modelo de amenazas, matriz de reglas, despliegue gradual, puesta en producción, puente CLI |
 | [docs/REJECTED-FORMS.md](docs/REJECTED-FORMS.md) | registro de formularios rechazados: formato del registro, `bin/rejected-forms`, reproducción, retención |
+| [docs/security-audit-2026-12.md](docs/security-audit-2026-12.md) | auditoría externa de seguridad: 41 hallazgos, correcciones y trabajo pendiente |
 | [docs/INTEGRATION.md](docs/INTEGRATION.md) / [docs/INTEGRATION.ru.md](docs/INTEGRATION.ru.md) | guía de integración (EN/RU) |
 | [docs/MIGRATION-1-to-2.md](docs/MIGRATION-1-to-2.md) | compatibilidad y reversión de 1.x → 2.0 |
 | [SECURITY.md](SECURITY.md) | modelo de seguridad, salida de red, secretos |

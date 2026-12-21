@@ -1,4 +1,4 @@
-# PHP Form Spam Checker 2.6.0
+# PHP Form Spam Checker 2.6.1
 
 > **Читать:** [English](README.md) · Русский · [Español](README.es.md) · [Deutsch](README.de.md) · [中文](README.zh.md) · [हिन्दी](README.hi.md)
 
@@ -19,7 +19,7 @@ runtime, и каждый вердикт несёт доказательства:
 [**Wiki**](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) · [**Документация**](https://github.com/paulmann/PHP-Form-Spam-Checker/tree/main/docs) · [**Релизы**](https://github.com/paulmann/PHP-Form-Spam-Checker/releases) · [**Changelog**](CHANGELOG.md) · [**Issues**](https://github.com/paulmann/PHP-Form-Spam-Checker/issues) · [**Безопасность**](SECURITY.md) · [**Для агентов**](AGENTS.md) · [**English**](README.md)
 
 > **Состояние документации.** Цифры в этом README измерены по дереву репозитория
-> 20 декабря 2026 года (версия 2.6.0); рядом с каждой цифрой названа команда.
+> 21 декабря 2026 года (версия 2.6.1); рядом с каждой цифрой названа команда.
 > Подробные руководства — в [Wiki](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki)
 > и в `docs/`; неинтерактивный контракт для агентов — [`AGENTS.md`](AGENTS.md).
 
@@ -27,6 +27,7 @@ runtime, и каждый вердикт несёт доказательства:
 
 ## Содержание
 
+- [Что изменилось в 2.6.1](#что-изменилось-в-261)
 - [Что изменилось в 2.6.0](#что-изменилось-в-260)
 - [Что изменилось в 2.5.0](#что-изменилось-в-250)
 - [Что изменилось в 2.4.0](#что-изменилось-в-240)
@@ -58,6 +59,36 @@ runtime, и каждый вердикт несёт доказательства:
 - [Лицензия](#лицензия)
 
 ---
+
+## Что изменилось в 2.6.1
+
+2.6.1 — релиз безопасности: закрыты результаты внешнего аудита 2.6.0 (41 находка:
+6 High, 15 Medium, 20 Low) и применимые классы из самопроверки PHP-Shield.
+
+- **Безопасность Host и конфигурации.** `SiteConfig` проверяет Host как DNS-имя,
+  отправляет некорректные хосты в `default.php` и не выходит за `config/sites`;
+  цель replay сверяется с каноническим хостом сайта, а не с заголовком запроса.
+- **Поля видны проверкам.** Поля-массивы разворачиваются и получают штраф
+  (`fields.array_penalty`, по умолчанию 10); SQL/XSS проверяют каждое поле;
+  слишком большое тело получает `fields.oversized_penalty` (30); общий текст
+  ограничен 128 КиБ.
+- **Доверие к контексту.** HTTP-мост игнорирует `context.ip`/`context.now`, если
+  явно не включены `endpoint.trust_client_ip`/`trust_client_time`; `form`
+  валидируется; `rate_limit.per_form` по умолчанию false; `X-Forwarded-For`
+  берёт крайний правый непроверенный хоп (`ip.xff_position`, по умолчанию
+  `rightmost`).
+- **Декодирование и replay.** WAF декодирует JSON-escape и HTML-сущности;
+  skip/match нормализует URI; SQL/XSS проверяют URL-декодированные варианты;
+  replay удаляет CRLF из заголовков и MIME-типа multipart; вывод CLI
+  санитизируется.
+- **Секреты и состояние.** `CHANGE-ME`/`demo-secret`/`your-secret` — ошибка
+  конфигурации; каталоги состояния создаются `0700` с проверкой владельца/прав и
+  symlink; в `config/spam-checker.example.php` больше нет секрета-фолбэка.
+- **Документация.** Отчёт и остаточный бэклог:
+  [docs/security-audit-2026-12.md](docs/security-audit-2026-12.md); значения по
+  умолчанию: [docs/CONFIG.md](docs/CONFIG.md).
+
+См. [CHANGELOG.md](CHANGELOG.md) и [SECURITY.md](SECURITY.md).
 
 ## Что изменилось в 2.6.0
 
@@ -321,17 +352,17 @@ flowchart TD
 
 ## В цифрах
 
-Измерено по дереву репозитория 20 декабря 2026 года на коммите `304b0e5`; рядом с
+Измерено по дереву репозитория 21 декабря 2026 года на коммите `350e69f`; рядом с
 каждой цифрой — команда, которой она получена.
 
 | Поверхность | Количество | Чем измерено |
 |---|---|---|
-| PHP-файлы / строки в `src/` | 104 / 15 774 | `find src -name '*.php'` и `wc -l` |
+| PHP-файлы / строки в `src/` | 107 / 16 625 | `find src -name '*.php'` и `wc -l` |
 | Проверки конвейера | 20 | файлы `src/Check/` без `SpamCheckInterface.php` |
 | Правила WAF | 9 | файлы `src/Waf/Rules/` |
-| Тестовые методы | 721 | объявления `public function test` в `tests/` |
-| Тестовый набор | 725 тестов / 3 042 проверки | `php vendor/bin/phpunit` 20 декабря 2026 года (PHPUnit 13.4.5) |
-| Страницы документации (EN) | 7 | `docs/*.md` без `*.ru.md` |
+| Тестовые методы | 734 | объявления `public function test` в `tests/` |
+| Тестовый набор | 738 тестов / 3 101 проверка | `php vendor/bin/phpunit` 21 декабря 2026 года (PHPUnit 13.4.5) |
+| Страницы документации (EN) | 8 | `docs/*.md` без `*.ru.md` |
 | Runtime-зависимости Composer | 0 | `require` в `composer.json` (только расширения PHP) |
 | Поддерживаемый PHP | 8.5.14+ | `require.php` в `composer.json`; матрица CI `8.5.14` |
 
@@ -703,6 +734,10 @@ composer lint
 > CSRF-токен в каждую форму, меняющую состояние, и проверяйте его до обработки
 > (`SECURITY.md`, `docs/security-audit-2026-12.md`).
 
+- **Усиление 2.6.1:** закрыты Host/config-traversal, replay на чужой хост,
+  поля-массивы, `fields.exclude` в security-проверках, недоверие к контексту
+  HTTP-моста, секреты-плейсхолдеры и состояние в `/tmp`; см.
+  [docs/security-audit-2026-12.md](docs/security-audit-2026-12.md).
 - Никаких сетевых вызовов, `eval`, shell и десериализации, пока вы явно не
   включите сетевую проверку; все адреса egress перечислены в
   [SECURITY.md](SECURITY.md#network-egress).
@@ -732,6 +767,7 @@ composer lint
 | [docs/CHECKS.md](docs/CHECKS.md) | семантика проверок, баллы, ложные срабатывания, свои проверки |
 | [docs/WAF.md](docs/WAF.md) | модель угроз, матрица правил, rollout, развёртывание, CLI |
 | [docs/REJECTED-FORMS.md](docs/REJECTED-FORMS.md) | реестр отклонённых форм: формат записи, `bin/rejected-forms`, воспроизведение, хранение |
+| [docs/security-audit-2026-12.md](docs/security-audit-2026-12.md) | внешний аудит безопасности: 41 находка, исправления и остаточный бэклог |
 | [docs/INTEGRATION.md](docs/INTEGRATION.md) / [docs/INTEGRATION.ru.md](docs/INTEGRATION.ru.md) | руководство по встраиванию (EN/RU) |
 | [docs/MIGRATION-1-to-2.md](docs/MIGRATION-1-to-2.md) | совместимость 1.x → 2.0 и откат |
 | [SECURITY.md](SECURITY.md) | модель безопасности, egress, секреты |

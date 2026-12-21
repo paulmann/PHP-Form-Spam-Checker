@@ -9,6 +9,32 @@ Fail2Ban bridge and the auto-ban are new, opt-in modules (`CHANGELOG.md`, `[2.1.
 The contract source for the rewrite is `docs/ARCHITECTURE-V2.md`. If that document and this guide
 disagree, the contract wins and the mismatch is worth reporting.
 
+## Upgrading to 2.6.1 (security defaults)
+
+2.6.1 keeps the 2.x API and closes the 2026-12 external audit; review these behaviour changes
+before deploying:
+
+- `fields.exclude` no longer hides fields from `sql_injection`/`xss`; both scan every field.
+  Use the opt-in `sql_injection.exclude`/`xss.exclude` (default `[]`) for an explicit exception.
+- `rate_limit.per_form` now defaults to `false` (per-IP bucket); set it to `true` to restore the
+  old per-form counters.
+- `endpoint.trust_client_ip` and `endpoint.trust_client_time` default to `false`: `context.ip` and
+  `context.now` from the HTTP bridge JSON are ignored unless explicitly enabled. `form` must match
+  `[A-Za-z0-9_.-]{1,64}`.
+- `ip.xff_position` defaults to `rightmost`; malformed `X-Forwarded-For` chains fall back to
+  `REMOTE_ADDR`, and catch-all trusted-proxy ranges are ignored.
+- `CHANGE-ME`/`demo-secret`/`your-secret` secrets are configuration errors; provide a real secret
+  from `bin2hex(random_bytes(32))`.
+- Array fields are flattened and scored (`fields.array_penalty`, default 10); oversized request
+  bodies get `fields.oversized_penalty` (30) instead of being skipped; the total scanned text is
+  capped at 128 KiB.
+- Replay is authorised by the canonical site host (`rejected.allowed_hosts` extends it), not the
+  recorded request Host; `rejected.path` inside `DOCUMENT_ROOT` is refused.
+- State directories created by `FileStorage`/`FileCache` are `0700`; a directory owned by another
+  user or writable by others is refused.
+
+Full report: `docs/security-audit-2026-12.md`; release notes: `CHANGELOG.md`, `[2.6.1]`.
+
 ## Compatibility at a glance
 
 | Surface | Status | What changed |

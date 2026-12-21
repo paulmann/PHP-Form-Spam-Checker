@@ -227,17 +227,25 @@ Response: `{"form":"contact","status":"clean","score":0,"reasons":[],"checks":[.
 400 for invalid JSON or too many fields, 403 for a wrong key, 405 for non-POST, 413 for a body over
 `endpoint.max_body_bytes` (65536 bytes), 429 for the per-IP rate limit (with `Retry-After`), 500 for
 a checker error (generic message; details in the log) and 503 when `endpoint.key` is empty. The
-endpoint does not echo submitted fields back and compares the key in constant time. The shared key
-is `endpoint.key` and is required by default (`endpoint.require_key = true`): set a 64-hex key from
+endpoint does not echo submitted fields back, strips `match`/`expected` evidence from the JSON
+response (2.6.1) and compares the key in constant time. The shared key is `endpoint.key` and is
+required by default (`endpoint.require_key = true`): set a 64-hex key from
 `bin2hex(random_bytes(32))`, or explicitly set `require_key = false` for a trusted local-only
 endpoint. The per-IP limit (`endpoint.rate_limit`, 30 requests per 60 s) runs before authentication;
 the body is capped at 64 KiB and fields at 100. `SPAM_CHECKER_KEY` is the convention used by the
 shipped example, and the endpoint reads its configuration path from `SPAM_CHECKER_CONFIG`
-(`docs/CONFIG.md`, Environment variables).
+(`docs/CONFIG.md`, Environment variables). Since 2.6.1, `context.ip` and `context.now` from the JSON
+body are ignored unless `endpoint.trust_client_ip` / `endpoint.trust_client_time` are explicitly
+enabled, and `form` must match `[A-Za-z0-9_.-]{1,64}`.
 
 Keep the endpoint on an internal interface or localhost. Client IP resolution honours
 `X-Forwarded-For` / `X-Real-IP` / `CF-Connecting-IP` only when `REMOTE_ADDR` is listed in
-`ip.trusted_proxies` (`docs/CONFIG.md`).
+`ip.trusted_proxies`. Since 2.6.1 `X-Forwarded-For` takes the rightmost untrusted hop
+(`ip.xff_position`, default `rightmost`; `leftmost` is the legacy opt-in), malformed hops fall back
+to `REMOTE_ADDR`, and catch-all ranges (`0.0.0.0/0`, `::/0`) are refused (`docs/CONFIG.md`).
+
+A rejected-form replay is likewise authorised against the configured canonical site host, not the
+request Host; see [docs/REJECTED-FORMS.md](https://github.com/paulmann/PHP-Form-Spam-Checker/blob/main/docs/REJECTED-FORMS.md) and `rejected.allowed_hosts`.
 
 ## Static HTML form with the shared guard (2.4)
 

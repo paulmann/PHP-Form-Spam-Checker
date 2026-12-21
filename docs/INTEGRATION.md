@@ -197,11 +197,13 @@ off and choose the response deliberately:
 - **Fields.** Hidden technical inputs (`page_url`, `consent`, the honeypot) are
   not user text: list them in `fields.exclude`; a field that is only noise for
   one check (for example `page_url` for `links`) can be dropped from that check
-  alone with `links.exclude` (2.4). Security checks still scan every field that
-  is not globally excluded. Avoid the field name `website` for a static
-  honeypot — browsers autofill it; the default is the neutral `_fs_contact_hp`
-  in the example, and `honeypot.autofill_guard` (2.5.0) ignores a honeypot value
-  that duplicates a real field's value.
+  alone with `links.exclude` (2.4). Since 2.6.1 the security checks
+  (`sql_injection`, `xss`) scan **every** field — `fields.exclude` no longer
+  applies; use `sql_injection.exclude`/`xss.exclude` for an explicit exception.
+  Avoid the field name `website` for a static honeypot — browsers autofill it;
+  the default is the neutral `_fs_contact_hp` in the example, and
+  `honeypot.autofill_guard` (2.5.0/2.6.1) ignores an e-mail/phone-shaped honeypot
+  value that duplicates a real field's value.
 - **Aliases.** A config file that is not named after the host is found through
   `site` / `aliases` (2.4).
 
@@ -396,15 +398,19 @@ non-POST, 413 for a too large body, 429 for the per-IP rate limit (with
 503 when `endpoint.key` is not configured.
 
 The endpoint is stateless and safe on an internal interface or localhost. It
-does not echo submitted fields back. The shared key in `endpoint.key` is
-**required by default**: pass it in `X-Spam-Checker-Key` (constant-time
-compared) and generate it with `bin2hex(random_bytes(32))`. Without a key every
-request gets `503` until `endpoint.require_key = false` is set explicitly for a
-trusted local-only endpoint. Requests are limited per client IP
-(`endpoint.rate_limit`, default 30 per 60 s, checked before authentication),
-body is capped at 64 KiB and fields at 100. Client IP resolution honours
-`X-Forwarded-For` / `X-Real-IP` / `CF-Connecting-IP` only when `REMOTE_ADDR` is
-listed in `ip.trusted_proxies` (see [CONFIG.md](CONFIG.md)).
+does not echo submitted fields back and strips `match`/`expected` evidence from
+the JSON response (2.6.1). The shared key in `endpoint.key` is **required by
+default**: pass it in `X-Spam-Checker-Key` (constant-time compared) and generate
+it with `bin2hex(random_bytes(32))`. Without a key every request gets `503`
+until `endpoint.require_key = false` is set explicitly for a trusted local-only
+endpoint. Requests are limited per client IP (`endpoint.rate_limit`, default 30
+per 60 s, checked before authentication), body is capped at 64 KiB and fields at
+100. Client IP resolution honours `X-Forwarded-For` / `X-Real-IP` /
+`CF-Connecting-IP` only when `REMOTE_ADDR` is listed in `ip.trusted_proxies`.
+Since 2.6.1 `context.ip`/`context.now` from the JSON body are ignored unless
+`endpoint.trust_client_ip`/`trust_client_time` are explicitly enabled; `form`
+must match `[A-Za-z0-9_.-]{1,64}`; `X-Forwarded-For` uses the rightmost untrusted
+hop (`ip.xff_position`, default `rightmost`, see [CONFIG.md](CONFIG.md)).
 
 ## Training the Bayesian model
 

@@ -55,16 +55,16 @@ modules and defaults, where the reference deployments may use a different value 
 
 | Layer | Check | Default | Score or effect |
 |---|---|---|---|
-| Behaviour | `honeypot` | on | filled hidden/trap field → spam 100; a value duplicating a real field is ignored (2.5 autofill guard) |
-| Behaviour | `dynamic_honeypot` | on when a ≥16-character secret is set (falls back to `time_trap.secret`) | filled → spam 100 (autofill duplicate ignored); neither expected field posted → 10 |
+| Behaviour | `honeypot` | on | filled hidden/trap field → spam 100; an e-mail/phone-shaped value duplicating a real field is ignored (2.5/2.6.1 autofill guard) |
+| Behaviour | `dynamic_honeypot` | on when a ≥16-character secret is set (falls back to `time_trap.secret`) | filled → spam 100 (email/phone autofill duplicate ignored); neither expected field posted → 10 |
 | Behaviour | `time_trap` | off (needs a rendered secret) | too fast or forged → spam 80; missing/expired → 30 |
 | Behaviour | `js_challenge` | off | missing or invalid answer → 15, never hard |
 | Identity | `user_agent` | on | empty UA → 40; tool/marker UA → spam 100 |
 | Volume | `rate_limit` | on, 8 requests / 900 s | exceeded → spam 100 |
 | Firewall | `autoban` | off (reference deployments: on) | banned IP → spam 100, before any other check |
 | Payload | `length` | on, max 5000 | too long → 30; above 20000 or control characters → spam 100 |
-| Injection | `sql_injection` | on | strong signature → spam 100; weak → 40 |
-| Injection | `xss` | on | script/handler → spam 100; encoded → 45 |
+| Injection | `sql_injection` | on | every field (ignores `fields.exclude`, 2.6.1); strong signature → spam 100; weak → 40; URL-decoded variants scanned |
+| Injection | `xss` | on | every field (ignores `fields.exclude`, 2.6.1); script/handler → spam 100; encoded → 45; URL-decoded variants scanned |
 | Content | `links` | on, max 2 | extra link 15; shortener 35; obfuscated 25 |
 | Content | `keywords` | on | 12 points per hit, max 90 |
 | Contact | `email` | on | invalid 40; disposable 70 |
@@ -80,18 +80,36 @@ modules and defaults, where the reference deployments may use a different value 
 there is no DKIM check in `defaultChecks()` (`README.md`, Check modules and defaults;
 `docs/CHECKS.md`, dkim).
 
+### 2.6.1 input visibility and limits
+
+- **Array fields are checked.** `RequestData::field()`/`content()` flatten arrays recursively
+  (depth ≤ 4, 20 KiB per field); the pipeline adds `fields.array_penalty` (default 10) when any
+  field is an array, so `message[]=…` no longer bypasses keyword, link, honeypot or e-mail checks.
+- **Security checks scan every field.** `fields.exclude` applies only to `keywords`, `links`,
+  `length`, `repetition` and `language`; `sql_injection` and `xss` ignore it. Use
+  `sql_injection.exclude`/`xss.exclude` (default empty) for an explicit exception.
+- **Normalisation.** Text is scrubbed to valid UTF-8, NFKC-normalised, format characters (zero
+  width) are removed, URL-decoded variants are scanned by SQL/XSS, and keyword matching folds
+  common Latin/Cyrillic look-alikes. A regex failure (`PREG_BACKTRACK_LIMIT_ERROR` etc.) yields a
+  suspicious outcome instead of `ham`.
+- **Total budget.** The combined text passed to content checks is capped at 128 KiB; a request body
+  above 8 MiB (FormGuard) is still scored with `fields.oversized_penalty` (default 30) instead of
+  being skipped, and `fields.array_penalty` covers array-valued fields.
+- **Oversized WAF body** remains a technical reject (`413`, `X-WAF: rejected`) and never escalates
+  to Fail2Ban; see [WAF](05-WAF).
+
 ## What each local check actually looks for
 
 | Check | Signal | Chief false positive |
 |---|---|---|
-| `honeypot` | any value in a CSS-hidden field or legacy trap (`website`), unless the value duplicates a real field's value | password managers fill hidden fields with the e-mail: the autofill guard ignores a duplicate value, and the dynamic field replaces the static names (2.5) |
+| `honeypot` | any value in a CSS-hidden field or legacy trap (`website`), unless the value is e-mail/phone-shaped and duplicates a real field (2.6.1) | password managers fill hidden fields with the e-mail: the autofill guard ignores that duplicate, and the dynamic field replaces the static names (2.5); a duplicated arbitrary string still triggers the trap |
 | `dynamic_honeypot` | value in an hourly HMAC-derived field; the current and previous hour are accepted; an autofill duplicate is ignored | clients that strip hidden inputs before posting |
 | `time_trap` | age of a signed token against `min_seconds` (2) and `max_seconds` (604800) | pages cached for longer than `max_seconds` |
 | `user_agent` | case-insensitive markers for HTTP libraries, headless browsers, scanners | a legitimate `curl` integration |
 | `rate_limit` | per-IP counter in durable storage | shared corporate NAT and legitimate retries |
 | `length` | field longer than 5000, 20000, or NUL/control characters | genuinely long messages |
-| `sql_injection` | strong signatures hard, weak fragments 40 | an engineer describing a query |
-| `xss` | script tags, handlers, `javascript:`, encoded payloads | a user pasting HTML e-mail content |
+| `sql_injection` | strong signatures hard, weak fragments 40; every field, raw + URL-decoded | an engineer describing a query |
+| `xss` | script tags, handlers, `javascript:`, encoded payloads; every field, raw + URL-decoded | a user pasting HTML e-mail content |
 | `links` | more than 2 links, shortener hosts, `hxxp://` spellings | support requests quoting several URLs |
 | `keywords` | multibyte substring scoring plus optional PCRE | a B2B message mentioning "credit" or "seo" |
 | `email` | syntax, disposable-domain suffix match | a legitimate privacy-mail user |

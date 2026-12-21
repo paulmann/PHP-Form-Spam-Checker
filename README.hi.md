@@ -1,4 +1,4 @@
-# PHP Form Spam Checker 2.6.0
+# PHP Form Spam Checker 2.6.1
 
 > **पढ़ें:** [English](README.md) · [Русский](README.ru.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [中文](README.zh.md) · हिन्दी
 
@@ -18,7 +18,7 @@
 
 [**Wiki**](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) · [**दस्तावेज़**](https://github.com/paulmann/PHP-Form-Spam-Checker/tree/main/docs) · [**रिलीज़**](https://github.com/paulmann/PHP-Form-Spam-Checker/releases) · [**चेंजलॉग**](CHANGELOG.md) · [**Issues**](https://github.com/paulmann/PHP-Form-Spam-Checker/issues) · [**सुरक्षा**](SECURITY.md) · [**एजेंट के लिए**](AGENTS.md) · [**Русская версия**](README.ru.md)
 
-> **दस्तावेज़ीकरण की स्थिति।** इस README के आँकड़े 2026-12-20 (संस्करण 2.6.0) को
+> **दस्तावेज़ीकरण की स्थिति।** इस README के आँकड़े 2026-12-21 (संस्करण 2.6.1) को
 > रिपॉज़िटरी ट्री से मापे गए थे; हर आँकड़े के पास वह कमांड लिखी है जिसने उसे
 > निकाला। विस्तृत मार्गदर्शिकाएँ
 > [Wiki](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) और `docs/` में हैं;
@@ -28,6 +28,7 @@
 
 ## विषय-सूची
 
+- [2.6.1 में क्या बदला](#261-में-क्या-बदला)
 - [2.6.0 में क्या बदला](#260-में-क्या-बदला)
 - [2.5.0 में क्या बदला](#250-में-क्या-बदला)
 - [2.4.0 में क्या बदला](#240-में-क्या-बदला)
@@ -59,6 +60,34 @@
 - [लाइसेंस](#लाइसेंस)
 
 ---
+
+## 2.6.1 में क्या बदला
+
+2.6.1 एक सुरक्षा रिलीज़ है जो 2.6.0 के बाहरी ऑडिट (41 निष्कर्ष: 6 High, 15 Medium,
+20 Low) और PHP-Shield स्व-ऑडिट की लागू श्रेणियों को बंद करती है।
+
+- **Host और config सुरक्षा।** `SiteConfig` Host को DNS नाम की तरह जाँचता है,
+  अवैध host को `default.php` पर भेजता है और `config/sites` से बाहर नहीं जाता;
+  replay का लक्ष्य request Host नहीं, साइट का canonical host होता है।
+- **इनपुट दिखता है।** Array फ़ील्ड flatten होते हैं और स्कोर पाते हैं
+  (`fields.array_penalty`, डिफ़ॉल्ट 10); SQL/XSS हर फ़ील्ड की जाँच करते हैं; बड़े
+  body पर `fields.oversized_penalty` (30); कुल टेक्स्ट 128 KiB तक सीमित।
+- **भरोसेमंद context।** HTTP ब्रिज `context.ip`/`context.now` को तब तक अनदेखा
+  करता है जब तक `endpoint.trust_client_ip`/`trust_client_time` स्पष्ट रूप से चालू
+  न हों; `form` validate होता है; `rate_limit.per_form` डिफ़ॉल्ट false;
+  `X-Forwarded-For` दाहिने अविश्वसनीय hop का उपयोग करता है (`ip.xff_position`,
+  डिफ़ॉल्ट `rightmost`)।
+- **डिकोडिंग और replay।** WAF JSON escape और HTML entity डिकोड करता है;
+  skip/match URI normalize करता है; SQL/XSS URL-decoded variant जाँचते हैं; replay
+  header और multipart MIME type से CRLF हटाता है; CLI output sanitize होता है।
+- **Secret और state।** `CHANGE-ME`/`demo-secret`/`your-secret` config error हैं;
+  state directory `0700` में owner/permission और symlink जाँच के साथ बनते हैं;
+  `config/spam-checker.example.php` में fallback secret नहीं है।
+- **दस्तावेज़।** ऑडिट रिपोर्ट और शेष backlog:
+  [docs/security-audit-2026-12.md](docs/security-audit-2026-12.md); डिफ़ॉल्ट:
+  [docs/CONFIG.md](docs/CONFIG.md)।
+
+देखें [CHANGELOG.md](CHANGELOG.md) और [SECURITY.md](SECURITY.md)।
 
 ## 2.6.0 में क्या बदला
 
@@ -314,17 +343,17 @@ spam निर्णय पर रन रोक देता है, जिस�
 
 ## आँकड़ों में
 
-2026-12-20 को कमिट `304b0e5` पर रिपॉज़िटरी ट्री से मापा गया; हर आँकड़े के साथ वह
+2026-12-21 को कमिट `350e69f` पर रिपॉज़िटरी ट्री से मापा गया; हर आँकड़े के साथ वह
 कमांड लिखी है जिसने उसे निकाला।
 
 | सतह | संख्या | किससे मापा गया |
 |---|---|---|
-| PHP स्रोत फ़ाइलें / पंक्तियाँ | 104 / 15,774 | `find src -name '*.php'` और `src/` पर `wc -l` |
+| PHP स्रोत फ़ाइलें / पंक्तियाँ | 107 / 16,625 | `find src -name '*.php'` और `src/` पर `wc -l` |
 | पाइपलाइन जाँचें | 20 | `src/Check/` की फ़ाइलें घटाकर `SpamCheckInterface.php` |
 | WAF नियम | 9 | `src/Waf/Rules/` की फ़ाइलें |
-| टेस्ट मेथड | 721 | `tests/` के अंतर्गत `public function test` घोषणाएँ |
-| टेस्ट सूट | 725 टेस्ट / 3,042 assertions | 2026-12-20 को `php vendor/bin/phpunit` (PHPUnit 13.4.5) |
-| अंग्रेज़ी दस्तावेज़ पृष्ठ | 7 | `docs/*.md` घटाकर `*.ru.md` |
+| टेस्ट मेथड | 734 | `tests/` के अंतर्गत `public function test` घोषणाएँ |
+| टेस्ट सूट | 738 टेस्ट / 3,101 assertions | 2026-12-21 को `php vendor/bin/phpunit` (PHPUnit 13.4.5) |
+| अंग्रेज़ी दस्तावेज़ पृष्ठ | 8 | `docs/*.md` घटाकर `*.ru.md` |
 | रनटाइम Composer निर्भरताएँ | 0 | `composer.json` में `require` (केवल PHP एक्सटेंशन) |
 | समर्थित PHP | 8.5.14+ | `composer.json` में `require.php`; CI मैट्रिक्स `8.5.14` |
 
@@ -692,6 +721,14 @@ composer lint
 
 ## सुरक्षा
 
+> **CSRF नोट:** यह लाइब्रेरी CSRF सुरक्षा का विकल्प नहीं है। हर स्टेट-बदलने वाले
+> फ़ॉर्म में सत्र CSRF टोकन जोड़ें और प्रोसेस करने से पहले उसकी जाँच करें
+> (`SECURITY.md`, `docs/security-audit-2026-12.md`)।
+
+- **2.6.1 हार्डनिंग:** Host/config traversal, अन्य host पर replay, array फ़ील्ड,
+  security जाँचों में `fields.exclude`, HTTP ब्रिज का अविश्वसनीय context, प्लेसहोल्डर
+  secret और `/tmp` state ठीक किए गए; देखें
+  [docs/security-audit-2026-12.md](docs/security-audit-2026-12.md).
 - जब तक आप स्पष्ट रूप से कोई नेटवर्क जाँच चालू न करें, कोई नेटवर्क कॉल, `eval`,
   shell या deserialisation नहीं; हर egress गंतव्य
   [SECURITY.md](SECURITY.md#network-egress) में सूचीबद्ध है।
@@ -722,6 +759,7 @@ composer lint
 | [docs/CHECKS.md](docs/CHECKS.md) | जाँच का अर्थ, स्कोर, false positives, कस्टम जाँचें |
 | [docs/WAF.md](docs/WAF.md) | threat model, नियम मैट्रिक्स, rollout, deployment, CLI bridge |
 | [docs/REJECTED-FORMS.md](docs/REJECTED-FORMS.md) | अस्वीकृत फ़ॉर्म का रजिस्ट्री: record format, `bin/rejected-forms`, replay, retention |
+| [docs/security-audit-2026-12.md](docs/security-audit-2026-12.md) | बाहरी सुरक्षा ऑडिट: 41 निष्कर्ष, सुधार और शेष बैकलॉग |
 | [docs/INTEGRATION.md](docs/INTEGRATION.md) / [docs/INTEGRATION.ru.md](docs/INTEGRATION.ru.md) | वायरिंग मार्गदर्शिका (EN/RU) |
 | [docs/MIGRATION-1-to-2.md](docs/MIGRATION-1-to-2.md) | 1.x → 2.0 संगतता और रोलबैक |
 | [SECURITY.md](SECURITY.md) | सुरक्षा मॉडल, egress, secrets |

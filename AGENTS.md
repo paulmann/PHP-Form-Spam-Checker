@@ -10,7 +10,7 @@ without a human in the loop. README prose is not a contract; this file is.
 
 ## What it is
 
-Framework-agnostic spam filtering for PHP 8.5 forms plus an optional HTTP
+Framework-agnostic spam filtering for PHP 8.5.14+ forms plus an optional HTTP
 firewall: a pipeline of 20 checks, a WAF with 9 rules, CLI/HTTP bridges and
 structured evidence per verdict. No runtime Composer dependencies; a throwing
 check or rule fails open.
@@ -18,8 +18,8 @@ check or rule fails open.
 ## Download
 
 ```bash
-composer require paulmann/php-form-spam-checker:2.6.0
-git clone --depth 1 --branch v2.6.0 https://github.com/paulmann/PHP-Form-Spam-Checker.git
+composer require paulmann/php-form-spam-checker:2.6.1
+git clone --depth 1 --branch v2.6.1 https://github.com/paulmann/PHP-Form-Spam-Checker.git
 ```
 
 The first form is the fixed version; the clone adds tests, examples and docs.
@@ -33,7 +33,7 @@ Composer autoloader, because `autoload.php` works with and without `vendor/`.
 ## Verify before use
 
 ```bash
-php -v                        # must print PHP 8.5 or newer
+php -v                        # must print PHP 8.5.14 or newer
 php bin/spam-check --help     # must print the option list and exit 0
 php vendor/bin/phpunit        # after composer install; must be green
 ```

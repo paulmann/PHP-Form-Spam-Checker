@@ -1,4 +1,4 @@
-# PHP Form Spam Checker 2.6.0
+# PHP Form Spam Checker 2.6.1
 
 > **阅读语言：** [English](README.md) · [Русский](README.ru.md) · [Español](README.es.md) · [Deutsch](README.de.md) · 中文 · [हिन्दी](README.hi.md)
 
@@ -17,8 +17,8 @@
 
 [**Wiki**](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) · [**文档**](https://github.com/paulmann/PHP-Form-Spam-Checker/tree/main/docs) · [**发布**](https://github.com/paulmann/PHP-Form-Spam-Checker/releases) · [**更新日志**](CHANGELOG.md) · [**问题**](https://github.com/paulmann/PHP-Form-Spam-Checker/issues) · [**安全**](SECURITY.md) · [**面向 Agent**](AGENTS.md) · [**俄语版**](README.ru.md)
 
-> **文档状态。** 本 README 中的统计数字取自 2026-12-20 的仓库树
-> （版本 2.6.0）；每个数字旁边都注明了生成它的命令。长篇指南位于
+> **文档状态。** 本 README 中的统计数字取自 2026-12-21 的仓库树
+> （版本 2.6.1）；每个数字旁边都注明了生成它的命令。长篇指南位于
 > [Wiki](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) 和 `docs/`；
 > 面向 Agent 的非交互式契约见 [`AGENTS.md`](AGENTS.md)。
 
@@ -26,6 +26,7 @@
 
 ## 目录
 
+- [2.6.1 有哪些变化](#261-有哪些变化)
 - [2.6.0 有哪些变化](#260-有哪些变化)
 - [2.5.0 有哪些变化](#250-有哪些变化)
 - [2.4.0 有哪些变化](#240-有哪些变化)
@@ -57,6 +58,19 @@
 - [许可证](#许可证)
 
 ---
+
+## 2.6.1 有哪些变化
+
+2.6.1 是安全版本，关闭了 2.6.0 的外部审计发现（共 41 项：6 High、15 Medium、20 Low）以及 PHP-Shield 自审中适用的类别。
+
+- **Host 与配置安全。** `SiteConfig` 将 Host 按 DNS 名称校验，无效 Host 走 `default.php`，并限制在 `config/sites` 内；重放目标以站点规范 Host 授权，而不是请求 Host。
+- **输入对检查可见。** 数组字段会被展开并计分（`fields.array_penalty`，默认 10）；SQL/XSS 检查每个字段；超大请求获得 `fields.oversized_penalty`（30）；总文本限制为 128 KiB。
+- **可信上下文。** 除非显式启用 `endpoint.trust_client_ip`/`trust_client_time`，HTTP 桥接忽略 `context.ip`/`context.now`；校验 `form`；`rate_limit.per_form` 默认 false；`X-Forwarded-For` 取最右侧不可信跳（`ip.xff_position`，默认 `rightmost`）。
+- **解码与重放。** WAF 解码 JSON 转义和 HTML 实体；skip/match 规范化 URI；SQL/XSS 检查 URL 解码变体；重放从头部和 multipart MIME 类型中移除 CRLF；CLI 输出会清洗控制字符。
+- **密钥与状态。** `CHANGE-ME`/`demo-secret`/`your-secret` 视为配置错误；状态目录以 `0700` 创建并校验属主/权限与 symlink；`config/spam-checker.example.php` 不再提供回退密钥。
+- **文档。** 审计报告与遗留清单：[docs/security-audit-2026-12.md](docs/security-audit-2026-12.md)；默认值：[docs/CONFIG.md](docs/CONFIG.md)。
+
+参见 [CHANGELOG.md](CHANGELOG.md) 和 [SECURITY.md](SECURITY.md)。
 
 ## 2.6.0 有哪些变化
 
@@ -280,16 +294,16 @@ flowchart TD
 
 ## 数字一览
 
-数字取自 2026-12-20、提交 `304b0e5` 的仓库树；每项数字都注明了生成它的命令。
+数字取自 2026-12-21、提交 `350e69f` 的仓库树；每项数字都注明了生成它的命令。
 
 | 维度 | 数量 | 统计来源 |
 |---|---|---|
-| PHP 源文件 / 行数 | 104 / 15,774 | `find src -name '*.php'` 以及 `src/` 上的 `wc -l` |
+| PHP 源文件 / 行数 | 107 / 16,625 | `find src -name '*.php'` 以及 `src/` 上的 `wc -l` |
 | 流水线检查 | 20 | `src/Check/` 下的文件数减去 `SpamCheckInterface.php` |
 | WAF 规则 | 9 | `src/Waf/Rules/` 下的文件数 |
-| 测试方法 | 721 | `tests/` 下 `public function test` 声明数 |
-| 测试套件 | 725 个测试 / 3,042 条断言 | 2026-12-20 运行 `php vendor/bin/phpunit`（PHPUnit 13.4.5） |
-| 英文文档页 | 7 | `docs/*.md`，不含 `*.ru.md` |
+| 测试方法 | 734 | `tests/` 下 `public function test` 声明数 |
+| 测试套件 | 738 个测试 / 3,101 条断言 | 2026-12-21 运行 `php vendor/bin/phpunit`（PHPUnit 13.4.5） |
+| 英文文档页 | 8 | `docs/*.md`，不含 `*.ru.md` |
 | 运行时 Composer 依赖 | 0 | `composer.json` 中的 `require`（仅 PHP 扩展） |
 | 支持的 PHP | 8.5.14+ | `composer.json` 的 `require.php`；CI 矩阵 `8.5.14` |
 
@@ -647,6 +661,9 @@ composer lint
 
 ## 安全
 
+> **CSRF 提示：** 本库不能替代 CSRF 防护。请为每个改变状态的表单添加会话级 CSRF 令牌，并在处理前校验（`SECURITY.md`、`docs/security-audit-2026-12.md`）。
+
+- **2.6.1 加固：** 已修复 Host/config 穿越、重放到外部主机、数组字段、安全检查中的 `fields.exclude`、HTTP 桥接不可信上下文、占位符密钥和 `/tmp` 状态；参见 [docs/security-audit-2026-12.md](docs/security-audit-2026-12.md)。
 - 除非显式启用网络检查，否则不会发起网络调用，也不使用 `eval`、shell 或
   反序列化；所有外联目标都列在
   [SECURITY.md](SECURITY.md#network-egress)。
@@ -674,6 +691,7 @@ composer lint
 | [docs/CHECKS.md](docs/CHECKS.md) | 检查语义、分数、误报、自定义检查 |
 | [docs/WAF.md](docs/WAF.md) | 威胁模型、规则矩阵、上线、部署、CLI 桥接 |
 | [docs/REJECTED-FORMS.md](docs/REJECTED-FORMS.md) | 被拒绝表单登记表：记录格式、`bin/rejected-forms`、重放、保留 |
+| [docs/security-audit-2026-12.md](docs/security-audit-2026-12.md) | 外部安全审计：41 项发现、修复与遗留待办 |
 | [docs/INTEGRATION.md](docs/INTEGRATION.md) / [docs/INTEGRATION.ru.md](docs/INTEGRATION.ru.md) | 接线指南（英/俄） |
 | [docs/MIGRATION-1-to-2.md](docs/MIGRATION-1-to-2.md) | 1.x → 2.0 兼容性与回滚 |
 | [SECURITY.md](SECURITY.md) | 安全模型、外联、密钥 |

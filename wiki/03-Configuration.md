@@ -37,6 +37,9 @@ the HTTP endpoint and both guards therefore read the same file (`docs/CONFIG.md`
 | `thresholds.suspicious` | `30` | capped score at which the verdict becomes suspicious | same |
 | `pipeline.stop_on_spam` | `true` | stop on the first hard spam verdict, saving quota and DNS lookups | same |
 | `rate_limit.max` / `window` | `8` / `900` s | requests per IP per window | same |
+| `rate_limit.per_form` | `false` | count per IP (default) instead of per form id; set `true` for legacy per-form buckets (2.6.1) | same |
+| `ip.xff_position` | `rightmost` | X-Forwarded-For hop behind a trusted proxy: rightmost untrusted (default) or legacy `leftmost` (2.6.1) | same |
+| `fields.array_penalty` / `fields.oversized_penalty` | `10` / `30` | score added for array-valued fields or a request body over the 8 MiB guard budget (2.6.1) | same |
 | `length.max` / `hard_max` | `5000` / `20000` | suspicious above `max`, hard spam above `hard_max` | same |
 | `links.max` | `2` | links allowed in the whole message | same |
 | `language.require_cyrillic` / `language.fields` | `false` / name-like list | per-field Cyrillic rules: a map `field => rules` (2.4) gives each field its own `require_cyrillic`, `min_letters`, `missing_score` and optional `min_cyrillic_ratio`; a Latin-only value adds `missing_score` (40 by default, 60 where it should block) | same |
@@ -119,7 +122,10 @@ The table follows `docs/CONFIG.md`, Storage and cache paths. Cache drivers are `
 
 Treat `storage.path` as internal data — the cache holds derived network answers keyed by client
 IP — and keep it outside the document root with `0770`/`0775` and a group that only the web user
-belongs to (`SECURITY.md`, Storage, cache and logs).
+belongs to (`SECURITY.md`, Storage, cache and logs). Since 2.6.1 a directory created by
+`FileStorage`/`FileCache` is `0700`; an existing directory owned by another user is refused, the
+predictable default directory must not be writable by other users, and symlinked entries are not
+followed. Shared `var/` directories are created `1775` by the deploy scripts.
 
 ## Logging
 
@@ -142,19 +148,24 @@ configured (`docs/CONFIG.md`, Logging).
 
 ## Field exclusions
 
-These field names are never treated as user content: `website`, `_fs_hp`, `_fs_ts`, `consent`,
-`promo`, `tariff`, `device`, `devices`, `users`, `term`, `model`, `serial`, `verification`,
-`verificationUntil`. Add project-specific names with `fields.exclude`; dynamic honeypot names and
-JS challenge fields are excluded automatically (`docs/CONFIG.md`, Field exclusions).
+These field names are excluded from the text heuristics (`keywords`, `links`, `length`,
+`repetition`, `language`): `website`, `_fs_hp`, `_fs_ts`, `consent`, `promo`, `tariff`, `device`,
+`devices`, `users`, `term`, `model`, `serial`, `verification`, `verificationUntil`. Add
+project-specific names with `fields.exclude`; dynamic honeypot names and JS challenge fields are
+excluded automatically (`docs/CONFIG.md`, Field exclusions).
+
+Since 2.6.1 the security checks (`sql_injection`, `xss`) **ignore `fields.exclude`** and scan
+every field, including `website`, `consent`, `model` and `users`. For an explicit exception use
+`sql_injection.exclude` or `xss.exclude` (both default to an empty list).
 
 ## Field selection for text checks (2.4)
 
 `keywords`, `links`, `length` and `repetition` accept `fields` (a list, a single name, or
 `{include, exclude}`) and `exclude`; names are compared ignoring case and separators. The global
-`fields.exclude` always wins, `keywords.scan_fields` is still honoured as the legacy include list,
-and the security checks (`xss`, `sql_injection`) scan every non-excluded field. Example: drop the
-hidden `page_url` from the link check only with `'links' => ['exclude' => ['page_url']]`
-(`docs/CONFIG.md`, Field selection for text checks).
+`fields.exclude` always wins for these heuristics, `keywords.scan_fields` is still honoured as the
+legacy include list, and the security checks (`xss`, `sql_injection`) scan **every** field
+regardless of `fields.exclude` (2.6.1). Example: drop the hidden `page_url` from the link check only
+with `'links' => ['exclude' => ['page_url']]` (`docs/CONFIG.md`, Field selection for text checks).
 
 ## Honeypot and autofill (2.5)
 
@@ -182,9 +193,10 @@ autofill; `docs/CHECKS.md`, honeypot):
 - `website` moved from the rendered `honeypot.fields` (now `['_fs_hp']`) to `honeypot.traps`:
   bots that post the legacy names are still caught, but the form no longer renders them.
 - `honeypot.autofill_guard` ignores a filled honeypot whose value duplicates a non-honeypot field's
-  value (case-insensitive, ≥ 3 characters): reason `honeypot value duplicates field "email"
-  (autofill ignored)`, evidence `autofill_ignored` / `autofill_field`. Set `false` for the blind
-  verdict.
+  value (case-insensitive, ≥ 3 characters) **and** the value looks like an e-mail address or phone
+  number (2.6.1): reason `honeypot value duplicates field "email" (autofill ignored)`, evidence
+  `autofill_ignored` / `autofill_field`. A duplicated arbitrary string (for example `John Smith` in
+  both `name` and `website`) no longer disarms the honeypot. Set `false` for the blind verdict.
 - The rendered inputs carry `data-lpignore`, `data-1p-ignore`, `data-bwignore`,
   `data-form-type="other"`, `autocapitalize="off"`, `spellcheck="false"`.
 
@@ -226,6 +238,26 @@ XMLHttpRequest` or an `/api`-like URI. `response = redirect` answers a blocked n
 `303` (or the configured `status` 300–399) and `Location`, with an optional result `flag` appended
 as `<flag>=1`; a non-local location falls back to the HTML page (`docs/CONFIG.md`, Shared-guard
 site configuration).
+
+## 2.6.1 security defaults
+
+The 2.6.1 security release closes the external audit of 2.6.0 and changes these defaults and
+behaviours (full report: [docs/security-audit-2026-12.md](https://github.com/paulmann/PHP-Form-Spam-Checker/blob/main/docs/security-audit-2026-12.md)):
+
+| Key / area | Default / change |
+|---|---|
+| `ip.xff_position` | `rightmost`; malformed hops and catch-all CIDRs (`0.0.0.0/0`, `::/0`) are refused |
+| `endpoint.trust_client_ip` / `endpoint.trust_client_time` | `false`; `context.ip`/`context.now` are ignored unless enabled |
+| `endpoint.max_body_bytes` / `max_fields` | `65536` / `100`; `form` is validated, `match`/`expected` evidence is stripped |
+| `rate_limit.per_form` | `false` (IP-wide bucket) |
+| `fields.array_penalty` / `fields.oversized_penalty` | `10` / `30` |
+| `sql_injection.exclude` / `xss.exclude` | `[]` (security checks scan every field) |
+| `rejected.allowed_hosts` | `[]`; replay is checked against the canonical site host, not the request Host |
+| `time_trap.secret` / `behavioral.*.secret` | `CHANGE-ME`/`demo-secret`/`your-secret` are configuration errors |
+| `waf.max_body_bytes` | remains 1 MiB; JSON-escapes and HTML entities are decoded, URI skip/match is normalised |
+
+The shipped `config/spam-checker.example.php` no longer contains a fallback secret; set
+`SPAM_CHECKER_SECRET` or the configuration fails when the time trap is enabled.
 
 ## 2.1 keys: auto-ban and Fail2Ban
 

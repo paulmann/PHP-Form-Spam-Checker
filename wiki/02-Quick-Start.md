@@ -128,9 +128,12 @@ curl -s -X POST https://example.ru/check.php \
 
 Response: `{"form":"contact","status":"clean","score":0,"reasons":[],"checks":[...]}`. Status codes
 are `400` for invalid JSON, `403` for a wrong key, `405` for non-POST, `413` for a body over
-`endpoint.max_body_bytes` (default 262144 bytes, `docs/CONFIG.md`) and `500` for a checker error.
-The endpoint is stateless, does not echo submitted fields back, and compares the key in constant
-time; keep it on an internal interface or localhost.
+`endpoint.max_body_bytes` (default 65536 bytes, `docs/CONFIG.md`) and `500` for a checker error.
+The endpoint is stateless, does not echo submitted fields back, strips `match`/`expected` evidence
+from the JSON response, and compares the key in constant time; keep it on an internal interface or
+localhost. Since 2.6.1, `context.ip` and `context.now` from the JSON body are ignored unless
+`endpoint.trust_client_ip` / `endpoint.trust_client_time` are explicitly enabled; the transport IP
+is resolved with `ip.trusted_proxies`, and `form` must match `[A-Za-z0-9_.-]{1,64}`.
 
 ## CSRF is still your responsibility
 

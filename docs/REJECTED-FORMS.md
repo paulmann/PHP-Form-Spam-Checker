@@ -45,7 +45,7 @@ Example record (personal data masked):
 ```json
 {
   "version": 1,
-  "id": "20261106T001234123456-a1b2c3d4",
+  "id": "20261106T001234123456-a1b2c3d4e5f60718293a4b5c6d7e8f90",
   "ts": "2026-11-06T03:12:34+03:00",
   "ts_utc": "2026-11-06T00:12:34Z",
   "ts_epoch": 1762387954,
@@ -99,6 +99,7 @@ Example record (personal data masked):
         'store_files' => false,          // copy uploads for a multipart replay
         'capture_suspicious' => false,   // also keep "suspicious" (never blocked)
         'store_headers_secrets' => false,// keep Cookie/Authorization (never replayed)
+        'allowed_hosts' => [],           // 2.6.1: canonical replay hosts; empty = configured site
     ],
 ],
 ```
@@ -154,6 +155,22 @@ host is refused unless `--allow-host-change` is passed; Cookie and Authorization
 are never replayed; uploads are replayed as `multipart/form-data` only from
 stored bytes, and a record whose files were not stored is refused instead of
 being sent without its attachments.
+
+## 2.6.1 hardening
+
+- A `rejected.path` resolving inside `DOCUMENT_ROOT` is refused instead of
+  writing personal data under the web root.
+- Record IDs carry 16 random bytes; record creation and status updates are
+  serialised with a lock file, so concurrent requests cannot overwrite each
+  other.
+- Stored and replayed headers strip CRLF and NUL bytes (header injection cannot
+  be replayed from a captured request).
+- The request keeps `canonical_host` when it differs from the recorded Host.
+  `replay` authorises against the canonical site host (plus
+  `rejected.allowed_hosts`), never against the untrusted Host header of the
+  original request.
+- `bin/rejected-forms` still prints masked payloads by default; `--reveal` is
+  required to show the stored personal data.
 
 ## Permissions and operations
 
