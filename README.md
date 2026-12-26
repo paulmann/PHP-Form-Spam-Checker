@@ -1,13 +1,13 @@
 # PHP Form Spam Checker 2.6.1
 
-> **Read in:** English · [Русский](README.ru.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [中文](README.zh.md) · [हिन्दी](README.hi.md)
-
 **A layered, dependency-free anti-spam pipeline and HTTP firewall for any PHP
 form.** It runs local heuristics first, then behavioural signals, IP reputation,
 DNS blocklists, mail-domain authentication and a Bayesian classifier — and
 optionally inspects the whole HTTP request with a WAF. No captcha, no runtime
 Composer dependencies, and every verdict carries evidence: which checks fired,
 with which scores, and why.
+
+> **Read in:** English · [Русский](README.ru.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [中文](README.zh.md) · [हिन्दी](README.hi.md)
 
 [![CI](https://github.com/paulmann/PHP-Form-Spam-Checker/actions/workflows/ci.yml/badge.svg)](https://github.com/paulmann/PHP-Form-Spam-Checker/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/paulmann/PHP-Form-Spam-Checker?label=release&sort=semver)](https://github.com/paulmann/PHP-Form-Spam-Checker/releases)
