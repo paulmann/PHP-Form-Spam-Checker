@@ -1,4 +1,4 @@
-# PHP Form Spam Checker 2.6.1
+# PHP Form Spam Checker 2.6.2
 
 > **阅读语言：** [English](README.md) · [Русский](README.ru.md) · [Español](README.es.md) · [Deutsch](README.de.md) · 中文 · [हिन्दी](README.hi.md)
 
@@ -17,8 +17,8 @@
 
 [**Wiki**](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) · [**文档**](https://github.com/paulmann/PHP-Form-Spam-Checker/tree/main/docs) · [**发布**](https://github.com/paulmann/PHP-Form-Spam-Checker/releases) · [**更新日志**](CHANGELOG.md) · [**问题**](https://github.com/paulmann/PHP-Form-Spam-Checker/issues) · [**安全**](SECURITY.md) · [**面向 Agent**](AGENTS.md) · [**俄语版**](README.ru.md)
 
-> **文档状态。** 本 README 中的统计数字取自 2026-12-21 的仓库树
-> （版本 2.6.1）；每个数字旁边都注明了生成它的命令。长篇指南位于
+> **文档状态。** 本 README 中的统计数字取自 2026-12-26 的仓库树
+> （版本 2.6.2）；每个数字旁边都注明了生成它的命令。长篇指南位于
 > [Wiki](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) 和 `docs/`；
 > 面向 Agent 的非交互式契约见 [`AGENTS.md`](AGENTS.md)。
 
@@ -26,6 +26,7 @@
 
 ## 目录
 
+- [2.6.2 有哪些变化](#262-有哪些变化)
 - [2.6.1 有哪些变化](#261-有哪些变化)
 - [2.6.0 有哪些变化](#260-有哪些变化)
 - [2.5.0 有哪些变化](#250-有哪些变化)
@@ -58,6 +59,18 @@
 - [许可证](#许可证)
 
 ---
+
+## 2.6.2 有哪些变化
+
+2.6.2 是一次加固补丁，关闭 OCR/静态分析审计发现，不改变公共 API。
+
+- **失败安全的桥接。** CLI 桥接与 HTTP 端点在启动失败时保持 JSON 和退出码契约；集成守卫要么失败开放，要么保持幂等；PSR-4 自动加载器校验类名并保留后备逻辑。
+- **WAF 一致性。** `waf.mode`、`waf_skip`、`waf_match` 及站点配置顶层的 `waf_*` 覆盖会一致生效；强制校验裁决与发现的不变量。
+- **输入与输出加固。** 重放拒绝不完整上传和 scheme/端口变更；拒绝记录存储在清理时删除上传副本、拒绝无效 id 并对原始正文做哈希；日志、终端输出和端点证据会清洗。
+- **绕过与 DoS 修复。** 分词器、文本规范化、语言策略、SPF 评估、存储、Bayes 持久化和各项检查都会限制并校验输入；文件存储保持固定窗口并在 GC 期间加锁。
+- **文档与工具。** 修复锚点与目录；`coverage-gate.php` 正确读取 Clover 指标。
+
+完整列表见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 2.6.1 有哪些变化
 
@@ -294,15 +307,15 @@ flowchart TD
 
 ## 数字一览
 
-数字取自 2026-12-21、提交 `350e69f` 的仓库树；每项数字都注明了生成它的命令。
+数字取自 2026-12-26、提交 `2631aa5` 的仓库树；每项数字都注明了生成它的命令。
 
 | 维度 | 数量 | 统计来源 |
 |---|---|---|
-| PHP 源文件 / 行数 | 107 / 16,625 | `find src -name '*.php'` 以及 `src/` 上的 `wc -l` |
+| PHP 源文件 / 行数 | 107 / 21,761 | `find src -name '*.php'` 以及 `src/` 上的 `wc -l` |
 | 流水线检查 | 20 | `src/Check/` 下的文件数减去 `SpamCheckInterface.php` |
 | WAF 规则 | 9 | `src/Waf/Rules/` 下的文件数 |
-| 测试方法 | 734 | `tests/` 下 `public function test` 声明数 |
-| 测试套件 | 738 个测试 / 3,101 条断言 | 2026-12-21 运行 `php vendor/bin/phpunit`（PHPUnit 13.4.5） |
+| 测试方法 | 771 | `tests/` 下 `public function test` 声明数 |
+| 测试套件 | 775 个测试 / 3,204 条断言 | 2026-12-26 运行 `php vendor/bin/phpunit`（PHPUnit 13.4.5） |
 | 英文文档页 | 8 | `docs/*.md`，不含 `*.ru.md` |
 | 运行时 Composer 依赖 | 0 | `composer.json` 中的 `require`（仅 PHP 扩展） |
 | 支持的 PHP | 8.5.14+ | `composer.json` 的 `require.php`；CI 矩阵 `8.5.14` |

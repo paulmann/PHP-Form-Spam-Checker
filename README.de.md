@@ -1,4 +1,4 @@
-# PHP Form Spam Checker 2.6.1
+# PHP Form Spam Checker 2.6.2
 
 > **Lesen auf:** [English](README.md) · [Русский](README.ru.md) · [Español](README.es.md) · Deutsch · [中文](README.zh.md) · [हिन्दी](README.hi.md)
 
@@ -18,8 +18,8 @@ Belege: welche Prüfungen ausgelöst haben, mit welchen Punktwerten und warum.
 
 [**Wiki**](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) · [**Dokumentation**](https://github.com/paulmann/PHP-Form-Spam-Checker/tree/main/docs) · [**Veröffentlichungen**](https://github.com/paulmann/PHP-Form-Spam-Checker/releases) · [**Änderungsprotokoll**](CHANGELOG.md) · [**Probleme**](https://github.com/paulmann/PHP-Form-Spam-Checker/issues) · [**Sicherheit**](SECURITY.md) · [**Für Agenten**](AGENTS.md) · [**Russische Version**](README.ru.md)
 
-> **Dokumentationsstatus.** Die Zahlen in dieser README wurden am 2026-12-21 aus
-> dem Repository-Baum gemessen (Version 2.6.1); der Befehl, der jede Zahl erzeugt
+> **Dokumentationsstatus.** Die Zahlen in dieser README wurden am 2026-12-26 aus
+> dem Repository-Baum gemessen (Version 2.6.2); der Befehl, der jede Zahl erzeugt
 > hat, steht daneben. Ausführliche Leitfäden liegen im
 > [Wiki](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) und in `docs/`;
 > der nicht-interaktive Vertrag für Agenten ist [`AGENTS.md`](AGENTS.md).
@@ -28,6 +28,7 @@ Belege: welche Prüfungen ausgelöst haben, mit welchen Punktwerten und warum.
 
 ## Inhalt
 
+- [Was sich in 2.6.2 geändert hat](#was-sich-in-262-geändert-hat)
 - [Was sich in 2.6.1 geändert hat](#was-sich-in-261-geändert-hat)
 - [Was sich in 2.6.0 geändert hat](#was-sich-in-260-geändert-hat)
 - [Was sich in 2.5.0 geändert hat](#was-sich-in-250-geändert-hat)
@@ -60,6 +61,31 @@ Belege: welche Prüfungen ausgelöst haben, mit welchen Punktwerten und warum.
 - [Lizenz](#lizenz)
 
 ---
+
+## Was sich in 2.6.2 geändert hat
+
+2.6.2 ist ein Härtungspatch, der den OCR-/Static-Analysis-Audit schließt, ohne
+die öffentliche API zu ändern.
+
+- **Ausfallsichere Brücken.** CLI-Brücken und der HTTP-Endpunkt halten ihren
+  JSON- und Exit-Code-Vertrag bei Bootstrap-Fehlern; Integrations-Guards fallen
+  offen aus oder bleiben idempotent; der PSR-4-Autoloader prüft Klassennamen und
+  behält seinen Fallback.
+- **WAF-Parität.** `waf.mode`, `waf_skip`, `waf_match` und `waf_*`-Overrides auf
+  oberster Ebene der Site-Konfiguration gelten einheitlich; Verdict- und
+  Finding-Invarianten werden durchgesetzt.
+- **Ein- und Ausgabe-Härtung.** Replay lehnt unvollständige Uploads und
+  Schema-/Portwechsel ab; der Rejected-Store entfernt Upload-Kopien beim Purge,
+  weist ungültige IDs ab und hasht den Rohtext; Logs, Terminal-Ausgabe und
+  Endpoint-Evidence werden bereinigt.
+- **Bypass- und DoS-Fixes.** Tokenizer, Textnormalisierung, Sprachpolitik,
+  SPF-Auswertung, Storage, Bayes-Persistenz und die Checks begrenzen und
+  validieren ihre Eingaben; der Dateispeicher hält sein festes Fenster und
+  sperrt die GC.
+- **Dokumentation und Werkzeuge.** Anker und TOC korrigiert; `coverage-gate.php`
+  liest Clover-Metriken korrekt.
+
+Die vollständige Liste steht in [CHANGELOG.md](CHANGELOG.md).
 
 ## Was sich in 2.6.1 geändert hat
 
@@ -356,16 +382,16 @@ der Pipeline — siehe [docs/CHECKS.md](docs/CHECKS.md#dkim).
 
 ## In Zahlen
 
-Gemessen aus dem Repository-Baum am 2026-12-21 beim Commit `350e69f`; zu jeder
+Gemessen aus dem Repository-Baum am 2026-12-26 beim Commit `2631aa5`; zu jeder
 Zahl steht der Befehl, der sie erzeugt hat.
 
 | Fläche | Anzahl | Gemessen aus |
 |---|---|---|
-| PHP-Quelldateien / Zeilen | 107 / 16,625 | `find src -name '*.php'` und `wc -l` über `src/` |
+| PHP-Quelldateien / Zeilen | 107 / 21,761 | `find src -name '*.php'` und `wc -l` über `src/` |
 | Prüfungen in der Pipeline | 20 | Dateien in `src/Check/` ohne `SpamCheckInterface.php` |
 | WAF-Regeln | 9 | Dateien in `src/Waf/Rules/` |
-| Testmethoden | 734 | `public function test`-Deklarationen unter `tests/` |
-| Testsuite | 738 Tests / 3,101 Assertions | `php vendor/bin/phpunit` am 2026-12-21 (PHPUnit 13.4.5) |
+| Testmethoden | 771 | `public function test`-Deklarationen unter `tests/` |
+| Testsuite | 775 Tests / 3,204 Assertions | `php vendor/bin/phpunit` am 2026-12-26 (PHPUnit 13.4.5) |
 | Englische Dokumentationsseiten | 8 | `docs/*.md` ohne `*.ru.md` |
 | Composer-Abhängigkeiten zur Laufzeit | 0 | `require` in `composer.json` (nur PHP-Erweiterungen) |
 | Unterstütztes PHP | 8.5.14+ | `require.php` in `composer.json`; CI-Matrix `8.5.14` |

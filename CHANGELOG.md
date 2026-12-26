@@ -6,6 +6,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.6.2] - 2026-12-26
 ### Security
 
 - **OCR/static-analysis audit hardening.** CLI bridges (`bin/spam-check`, `bin/waf-check`) guard bootstrap failures and keep the JSON/exit-code contract, `public/check.php` hides PHP errors and fails closed on bootstrap, `integrations/waf.php`/`auto-prepend.php` fail open with try/catch, `integrations/guard.php` is idempotent, `autoload.php` validates PSR-4 names and always registers its fallback.
@@ -494,7 +495,8 @@ Changed).
   `Data\RequestData`, returning `Data\CheckOutcome` (see
   `docs/MIGRATION-1-to-2.md`).
 
-[Unreleased]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.6.1...HEAD
+[Unreleased]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.6.2...HEAD
+[2.6.2]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.6.1...v2.6.2
 [2.6.1]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.6.0...v2.6.1
 [2.6.0]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/paulmann/PHP-Form-Spam-Checker/compare/v2.4.0...v2.5.0

@@ -1,4 +1,4 @@
-# PHP Form Spam Checker 2.6.1
+# PHP Form Spam Checker 2.6.2
 
 > **Leer en:** [English](README.md) · [Русский](README.ru.md) · Español · [Deutsch](README.de.md) · [中文](README.zh.md) · [हिन्दी](README.hi.md)
 
@@ -19,7 +19,7 @@ comprobaciones se activaron, con qué puntuaciones y por qué.
 [**Wiki**](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) · [**Documentación**](https://github.com/paulmann/PHP-Form-Spam-Checker/tree/main/docs) · [**Versiones**](https://github.com/paulmann/PHP-Form-Spam-Checker/releases) · [**Registro de cambios**](CHANGELOG.md) · [**Incidencias**](https://github.com/paulmann/PHP-Form-Spam-Checker/issues) · [**Seguridad**](SECURITY.md) · [**Para agentes**](AGENTS.md) · [**Versión en ruso**](README.ru.md)
 
 > **Estado de la documentación.** Las cifras de este README se midieron a partir del
-> árbol del repositorio el 2026-12-21 (versión 2.6.1); el comando que produjo cada
+> árbol del repositorio el 2026-12-26 (versión 2.6.2); el comando que produjo cada
 > cifra se indica junto a ella. Las guías extensas están en la
 > [Wiki](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) y en `docs/`;
 > el contrato no interactivo para agentes es [`AGENTS.md`](AGENTS.md).
@@ -28,6 +28,7 @@ comprobaciones se activaron, con qué puntuaciones y por qué.
 
 ## Contenido
 
+- [Novedades de 2.6.2](#novedades-de-262)
 - [Novedades de 2.6.1](#novedades-de-261)
 - [Novedades de 2.6.0](#novedades-de-260)
 - [Novedades de 2.5.0](#novedades-de-250)
@@ -60,6 +61,31 @@ comprobaciones se activaron, con qué puntuaciones y por qué.
 - [Licencia](#licencia)
 
 ---
+
+## Novedades de 2.6.2
+
+2.6.2 es un parche de endurecimiento que cierra la auditoría OCR/análisis
+estático sin cambiar la API pública.
+
+- **Puentes a prueba de fallos.** Los puentes CLI y el endpoint HTTP conservan su
+  contrato de JSON y códigos de salida ante fallos de arranque; los guardas de
+  integración fallan abiertos o son idempotentes; el autoloader PSR-4 valida
+  nombres de clase y mantiene su fallback.
+- **Paridad del WAF.** `waf.mode`, `waf_skip`, `waf_match` y las anulaciones
+  `waf_*` de nivel superior en la configuración del sitio se aplican de forma
+  coherente; se hacen cumplir los invariantes de veredicto y hallazgos.
+- **Endurecimiento de entrada y salida.** El replay rechaza cargas parciales y
+  cambios de esquema/puerto; el almacén de rechazados elimina copias de cargas al
+  purgar, rechaza ids inválidos y hace hash del cuerpo original; los logs, la
+  salida de terminal y la evidencia del endpoint se sanean.
+- **Correcciones de bypass y DoS.** Tokenizador, normalización de texto, política
+  de idioma, evaluación SPF, almacenamiento, persistencia de Bayes y las
+  comprobaciones limitan y validan sus entradas; el almacenamiento de archivos
+  conserva la ventana fija y bloquea GC.
+- **Documentación y herramientas.** Anclas y TOC corregidos; `coverage-gate.php`
+  lee correctamente las métricas de Clover.
+
+Lista completa en [CHANGELOG.md](CHANGELOG.md).
 
 ## Novedades de 2.6.1
 
@@ -356,16 +382,16 @@ del flujo — consulta [docs/CHECKS.md](docs/CHECKS.md#dkim).
 
 ## En cifras
 
-Medido a partir del árbol del repositorio el 2026-12-21 en el commit `350e69f`; cada cifra
+Medido a partir del árbol del repositorio el 2026-12-26 en el commit `2631aa5`; cada cifra
 indica el comando que la generó.
 
 | Superficie | Cantidad | Medido con |
 |---|---|---|
-| Archivos / líneas de código PHP | 107 / 16,625 | `find src -name '*.php'` y `wc -l` sobre `src/` |
+| Archivos / líneas de código PHP | 107 / 21,761 | `find src -name '*.php'` y `wc -l` sobre `src/` |
 | Comprobaciones del flujo | 20 | archivos en `src/Check/` menos `SpamCheckInterface.php` |
 | Reglas WAF | 9 | archivos en `src/Waf/Rules/` |
-| Métodos de prueba | 734 | declaraciones `public function test` en `tests/` |
-| Suite de pruebas | 738 pruebas / 3,101 aserciones | `php vendor/bin/phpunit` el 2026-12-21 (PHPUnit 13.4.5) |
+| Métodos de prueba | 771 | declaraciones `public function test` en `tests/` |
+| Suite de pruebas | 775 pruebas / 3,204 aserciones | `php vendor/bin/phpunit` el 2026-12-26 (PHPUnit 13.4.5) |
 | Páginas de documentación en inglés | 8 | `docs/*.md` excluyendo `*.ru.md` |
 | Dependencias de Composer en tiempo de ejecución | 0 | `require` en `composer.json` (solo extensiones PHP) |
 | PHP compatible | 8.5.14+ | `require.php` en `composer.json`; matriz de CI `8.5.14` |

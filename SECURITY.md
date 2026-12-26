@@ -4,8 +4,9 @@
 
 | Version | Supported |
 |---|---|
-| `2.6.1+` | yes |
-| `2.6.0` | upgrade to 2.6.1 (security fixes) |
+| `2.6.2+` | yes |
+| `2.6.1` | upgrade to 2.6.2 (security fixes) |
+| `2.6.0` | upgrade to 2.6.2 (security fixes) |
 | `2.5.x` | security fixes only |
 | `2.4.x` and older | no — upgrade to 2.6 |
 

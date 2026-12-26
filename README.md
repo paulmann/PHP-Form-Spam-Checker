@@ -1,4 +1,4 @@
-# PHP Form Spam Checker 2.6.1
+# PHP Form Spam Checker 2.6.2
 
 **A layered, dependency-free anti-spam pipeline and HTTP firewall for any PHP
 form.** It runs local heuristics first, then behavioural signals, IP reputation,
@@ -19,7 +19,7 @@ with which scores, and why.
 [**Wiki**](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) · [**Docs**](https://github.com/paulmann/PHP-Form-Spam-Checker/tree/main/docs) · [**Releases**](https://github.com/paulmann/PHP-Form-Spam-Checker/releases) · [**Changelog**](CHANGELOG.md) · [**Issues**](https://github.com/paulmann/PHP-Form-Spam-Checker/issues) · [**Security**](SECURITY.md) · [**For agents**](AGENTS.md) · [**Русская версия**](README.ru.md)
 
 > **Documentation status.** The counts in this README were measured from the
-> repository tree on 2026-12-21 (version 2.6.1); the command that produced each
+> repository tree on 2026-12-26 (version 2.6.2); the command that produced each
 > figure is named beside it. Long-form guides live in the
 > [Wiki](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) and in `docs/`;
 > the non-interactive contract for agents is [`AGENTS.md`](AGENTS.md).
@@ -28,6 +28,7 @@ with which scores, and why.
 
 ## Contents
 
+- [What changed in 2.6.2](#what-changed-in-262)
 - [What changed in 2.6.1](#what-changed-in-261)
 - [What changed in 2.6.0](#what-changed-in-260)
 - [What changed in 2.5.0](#what-changed-in-250)
@@ -60,6 +61,30 @@ with which scores, and why.
 - [License](#license)
 
 ---
+
+## What changed in 2.6.2
+
+2.6.2 is a hardening patch that closes the OCR/static-analysis audit without
+changing the public API.
+
+- **Fail-safe bridges.** CLI bridges and the HTTP endpoint keep their JSON and
+  exit-code contracts on bootstrap failures; integration guards fail open or
+  stay idempotent; the PSR-4 autoloader validates class names and keeps its
+  fallback.
+- **WAF parity.** `waf.mode`, `waf_skip`, `waf_match` and top-level `waf_*`
+  site-config overrides apply consistently; verdict and finding invariants are
+  enforced.
+- **Input and output hardening.** Replay refuses partial uploads and
+  scheme/port changes; the rejected store removes upload copies on purge,
+  rejects invalid ids and hashes raw bodies; logs, terminal output and endpoint
+  evidence are sanitised.
+- **Bypass and DoS fixes.** Tokenizer, text normalisation, language policy, SPF
+  evaluation, storage, Bayes persistence and the checks clamp and validate
+  their inputs; file storage keeps its fixed window and locks GC.
+- **Docs and tooling.** Anchors and TOC fixed; `coverage-gate.php` reads Clover
+  metrics correctly.
+
+See [CHANGELOG.md](CHANGELOG.md) for the full list.
 
 ## What changed in 2.6.1
 
@@ -346,16 +371,16 @@ yet — see [docs/CHECKS.md](docs/CHECKS.md#dkim).
 
 ## By the numbers
 
-Measured from the repository tree on 2026-12-21 at commit `350e69f`; each figure
+Measured from the repository tree on 2026-12-26 at commit `2631aa5`; each figure
 names the command that produced it.
 
 | Surface | Count | Measured from |
 |---|---|---|
-| PHP source files / lines | 107 / 16,625 | `find src -name '*.php'` and `wc -l` over `src/` |
+| PHP source files / lines | 107 / 21,761 | `find src -name '*.php'` and `wc -l` over `src/` |
 | Pipeline checks | 20 | files in `src/Check/` minus `SpamCheckInterface.php` |
 | WAF rules | 9 | files in `src/Waf/Rules/` |
-| Test methods | 734 | `public function test` declarations under `tests/` |
-| Test suite | 738 tests / 3,101 assertions | `php vendor/bin/phpunit` on 2026-12-21 (PHPUnit 13.4.5) |
+| Test methods | 771 | `public function test` declarations under `tests/` |
+| Test suite | 775 tests / 3,204 assertions | `php vendor/bin/phpunit` on 2026-12-26 (PHPUnit 13.4.5) |
 | English documentation pages | 8 | `docs/*.md` excluding `*.ru.md` |
 | Runtime Composer dependencies | 0 | `require` in `composer.json` (PHP extensions only) |
 | Supported PHP | 8.5.14+ | `require.php` in `composer.json`; CI matrix `8.5.14` |

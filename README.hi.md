@@ -1,4 +1,4 @@
-# PHP Form Spam Checker 2.6.1
+# PHP Form Spam Checker 2.6.2
 
 > **पढ़ें:** [English](README.md) · [Русский](README.ru.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [中文](README.zh.md) · हिन्दी
 
@@ -18,7 +18,7 @@
 
 [**Wiki**](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) · [**दस्तावेज़**](https://github.com/paulmann/PHP-Form-Spam-Checker/tree/main/docs) · [**रिलीज़**](https://github.com/paulmann/PHP-Form-Spam-Checker/releases) · [**चेंजलॉग**](CHANGELOG.md) · [**Issues**](https://github.com/paulmann/PHP-Form-Spam-Checker/issues) · [**सुरक्षा**](SECURITY.md) · [**एजेंट के लिए**](AGENTS.md) · [**Русская версия**](README.ru.md)
 
-> **दस्तावेज़ीकरण की स्थिति।** इस README के आँकड़े 2026-12-21 (संस्करण 2.6.1) को
+> **दस्तावेज़ीकरण की स्थिति।** इस README के आँकड़े 2026-12-26 (संस्करण 2.6.2) को
 > रिपॉज़िटरी ट्री से मापे गए थे; हर आँकड़े के पास वह कमांड लिखी है जिसने उसे
 > निकाला। विस्तृत मार्गदर्शिकाएँ
 > [Wiki](https://github.com/paulmann/PHP-Form-Spam-Checker/wiki) और `docs/` में हैं;
@@ -28,6 +28,7 @@
 
 ## विषय-सूची
 
+- [2.6.2 में क्या बदला](#262-में-क्या-बदला)
 - [2.6.1 में क्या बदला](#261-में-क्या-बदला)
 - [2.6.0 में क्या बदला](#260-में-क्या-बदला)
 - [2.5.0 में क्या बदला](#250-में-क्या-बदला)
@@ -60,6 +61,29 @@
 - [लाइसेंस](#लाइसेंस)
 
 ---
+
+## 2.6.2 में क्या बदला
+
+2.6.2 एक हार्डनिंग पैच है जो OCR/static-analysis ऑडिट को बंद करता है और सार्वजनिक
+API नहीं बदलता।
+
+- **फ़ेल-सेफ़ ब्रिज।** CLI ब्रिज और HTTP endpoint bootstrap विफलता पर JSON और
+  exit-code अनुबंध बनाए रखते हैं; integration guards fail-open रहते हैं या
+  idempotent; PSR-4 autoloader class नाम जाँचता है और fallback रखता है।
+- **WAF समानता।** `waf.mode`, `waf_skip`, `waf_match` और site-config के
+  top-level `waf_*` overrides एक ही तरह लागू होते हैं; verdict और finding
+  invariants लागू किए जाते हैं।
+- **इनपुट और आउटपुट हार्डनिंग।** Replay आंशिक uploads और scheme/port बदलाव
+  अस्वीकार करता है; rejected store purge पर upload प्रतियाँ हटाता है, अवैध id
+  अस्वीकार करता है और raw body का hash लेता है; logs, terminal output और
+  endpoint evidence sanitize होते हैं।
+- **Bypass और DoS फ़िक्स।** Tokenizer, text normalisation, language policy, SPF
+  evaluation, storage, Bayes persistence और checks अपने inputs को clamp और
+  validate करते हैं; file storage fixed window रखता है और GC को lock करता है।
+- **दस्तावेज़ और टूल।** Anchors और TOC ठीक; `coverage-gate.php` Clover metrics
+  सही पढ़ता है।
+
+पूरी सूची [CHANGELOG.md](CHANGELOG.md) में है।
 
 ## 2.6.1 में क्या बदला
 
@@ -343,16 +367,16 @@ spam निर्णय पर रन रोक देता है, जिस�
 
 ## आँकड़ों में
 
-2026-12-21 को कमिट `350e69f` पर रिपॉज़िटरी ट्री से मापा गया; हर आँकड़े के साथ वह
+2026-12-26 को कमिट `2631aa5` पर रिपॉज़िटरी ट्री से मापा गया; हर आँकड़े के साथ वह
 कमांड लिखी है जिसने उसे निकाला।
 
 | सतह | संख्या | किससे मापा गया |
 |---|---|---|
-| PHP स्रोत फ़ाइलें / पंक्तियाँ | 107 / 16,625 | `find src -name '*.php'` और `src/` पर `wc -l` |
+| PHP स्रोत फ़ाइलें / पंक्तियाँ | 107 / 21,761 | `find src -name '*.php'` और `src/` पर `wc -l` |
 | पाइपलाइन जाँचें | 20 | `src/Check/` की फ़ाइलें घटाकर `SpamCheckInterface.php` |
 | WAF नियम | 9 | `src/Waf/Rules/` की फ़ाइलें |
-| टेस्ट मेथड | 734 | `tests/` के अंतर्गत `public function test` घोषणाएँ |
-| टेस्ट सूट | 738 टेस्ट / 3,101 assertions | 2026-12-21 को `php vendor/bin/phpunit` (PHPUnit 13.4.5) |
+| टेस्ट मेथड | 771 | `tests/` के अंतर्गत `public function test` घोषणाएँ |
+| टेस्ट सूट | 775 टेस्ट / 3,204 assertions | 2026-12-26 को `php vendor/bin/phpunit` (PHPUnit 13.4.5) |
 | अंग्रेज़ी दस्तावेज़ पृष्ठ | 8 | `docs/*.md` घटाकर `*.ru.md` |
 | रनटाइम Composer निर्भरताएँ | 0 | `composer.json` में `require` (केवल PHP एक्सटेंशन) |
 | समर्थित PHP | 8.5.14+ | `composer.json` में `require.php`; CI मैट्रिक्स `8.5.14` |
