@@ -8,6 +8,7 @@ use FormSpamChecker\Behavioral\Honeypot;
 use FormSpamChecker\Behavioral\JsChallenge;
 use FormSpamChecker\Data\Verdict;
 use FormSpamChecker\Token\FormToken;
+use InvalidArgumentException;
 use Throwable;
 
 /**
@@ -21,6 +22,7 @@ use Throwable;
  *     $verdict = $protector->verifyRequest('contact');
  *
  * The helper produces plain HTML without CSS frameworks or external scripts.
+ * @psalm-api
  */
 final class FormProtector
 {
@@ -33,6 +35,9 @@ final class FormProtector
      * Hidden inputs: honeypot (static or dynamic), signed time-trap token and,
      * when enabled, the JS challenge.
      *
+     * A missing or weak time-trap secret never breaks rendering: the token
+     * input is simply skipped and the time-trap check fails open.
+     *
      * @param array{honeypot?: bool, token?: bool, js?: bool, container_style?: string, token_field?: string} $options
      */
     public function fields(string $formId = 'default', array $options = []): string
@@ -40,19 +45,27 @@ final class FormProtector
         $config = $this->config->form($formId);
         $parts = [];
 
-        if (($options['honeypot'] ?? true) && $config->bool('honeypot.enabled', true)) {
+        if ($options['honeypot'] ?? true) {
             $parts[] = $this->honeypotFields($config, $formId, $options);
         }
 
         if (($options['token'] ?? true) && $config->bool('time_trap.enabled', false)) {
             $tokenField = $options['token_field'] ?? $config->string('time_trap.field', '_fs_ts');
-            $token = (new FormToken($config->secret()))->issue($formId);
+            if ($tokenField === '') {
+                $tokenField = '_fs_ts';
+            }
 
-            $parts[] = \sprintf(
-                '<input type="hidden" name="%s" value="%s">',
-                $this->escape($tokenField),
-                $this->escape($token),
-            );
+            try {
+                $token = (new FormToken($config->secret()))->issue($formId);
+
+                $parts[] = \sprintf(
+                    '<input type="hidden" name="%s" value="%s">',
+                    $this->escape($tokenField),
+                    $this->escape($token),
+                );
+            } catch (Throwable) {
+                // A missing or weak secret must never break the rendering of a form.
+            }
         }
 
         if (($options['js'] ?? true) && $config->bool('behavioral.js_challenge.enabled', false)
@@ -67,7 +80,8 @@ final class FormProtector
     /**
      * Verify already-extracted fields.
      *
-     * @param array<string, mixed> $fields
+     * @param  array<string, mixed>     $fields
+     * @throws InvalidArgumentException
      */
     public function verify(array $fields, string $formId = 'default', ?Context $context = null): Verdict
     {
@@ -76,6 +90,7 @@ final class FormProtector
 
     /**
      * Verify the current POST request using the request superglobals.
+     * @throws InvalidArgumentException
      */
     public function verifyRequest(string $formId = 'default', ?Context $context = null): Verdict
     {
@@ -97,8 +112,9 @@ final class FormProtector
      * secret — `behavioral.honeypot.secret` or the shared `time_trap.secret`):
      * exactly one input with the hour-rotating `_hp_<12 hex>` name. The static
      * list (`honeypot.fields`, or `behavioral.honeypot.static`) is rendered
-     * only when dynamic mode is off; `honeypot.traps` are never rendered and
-     * remain server-side traps for bots that post the legacy names.
+     * only when dynamic mode is off and `honeypot.enabled` is true;
+     * `honeypot.traps` are never rendered and remain server-side traps for
+     * bots that post the legacy names.
      *
      * The inputs carry the usual autofill opt-outs (`autocomplete="off"`,
      * `data-lpignore`, `data-1p-ignore`, `data-bwignore`, `data-form-type`):
@@ -124,13 +140,19 @@ final class FormProtector
             }
         }
 
-        if ($names === []) {
-            $names = class_exists(Honeypot::class)
-                ? (new Honeypot($config))->staticFields()
-                : array_values(array_filter(
-                    $config->array('honeypot.fields', []),
+        if ($names === [] && $config->bool('honeypot.enabled', true)) {
+            if (class_exists(Honeypot::class)) {
+                $names = (new Honeypot($config))->staticFields();
+            } else {
+                $configured = $config->array('behavioral.honeypot.static', []);
+                if ($configured === []) {
+                    $configured = $config->array('honeypot.fields', []);
+                }
+                $names = array_values(array_filter(
+                    $configured,
                     static fn(mixed $field): bool => \is_string($field) && $field !== '',
                 ));
+            }
         }
 
         if ($names === []) {

@@ -6,6 +6,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security
+
+- **OCR/static-analysis audit hardening.** CLI bridges (`bin/spam-check`, `bin/waf-check`) guard bootstrap failures and keep the JSON/exit-code contract, `public/check.php` hides PHP errors and fails closed on bootstrap, `integrations/waf.php`/`auto-prepend.php` fail open with try/catch, `integrations/guard.php` is idempotent, `autoload.php` validates PSR-4 names and always registers its fallback.
+- **WAF verdict and mode parity.** `WafCommand` honours `waf.mode` (`off`/`monitor`/`block`), `waf_skip`/`waf_match` and degrades rate-limit storage fail-open; `Config::fromFile()` carries top-level `waf_*` overrides into `config.waf`; `WafVerdict` rejects blocked/status mismatches; `WafFinding` forbids escalating `body_too_large`.
+- **Input and output hardening.** `ReplayRequest` refuses partial stored uploads and scheme/port changes; `RejectedStore` removes upload copies on purge/prune/expiry, rejects invalid ids in `update()` and hashes the raw body; `TerminalSanitizer` strips C1 controls and CR, `ErrorLogLogger` cannot be log-injected, `CheckEndpoint` strips more user-derived evidence keys, `FormGuard` uses the `default` slug for unknown hosts.
+- **Bypass and DoS fixes.** `UnicodeTokenizer` keeps combining marks (`\p{M}`) and pre-truncates by bytes; `TextNormalizer` extracts JSON strings from decoded variants and strips BOM; `RequestData` scrubs field-name UTF-8; `LanguagePolicy` honours empty/disabled `language.fields`; `Honeypot` handles int keys; `FormProtector` renders the dynamic field when the static check is off and skips an unconfigured time-trap token; `SpfEvaluator` validates CIDR prefix bounds and counts host terms before IPv6 short-circuit; `FileStorage` keeps the fixed window (TTL preserved on increment), holds `LOCK_EX` during GC and checks write results; `MemoryStorage`/`ArrayCache` use a live clock; `SpfCheck`/`SubdomainCheck` score sentinels use explicit flags; `RepetitionCheck`, `XssCheck`, `SqlInjectionCheck`, `EmailCheck`, `KeywordCheck`, `LinkCheck`, `RateLimitCheck`, `UserAgentCheck`, `TimeTrapCheck`, `CheckOutcome`, `SpamPipeline`, `Model` and `Classifier` clamp/validate inputs and fix persistence/load safety.
+- **Replay and reporting.** `RejectedFormsCommand` sanitises all error output, honours explicit `--path`, refuses dot-only slugs, checks `markReplayed()`/HTTP result, and computes `personal_data` when the record is revealed; `DoctorCommand` handles the default config without a bogus host warning and encodes JSON with a fallback; `TrainCommand` validates inputs before `reset()` and rejects duplicate options; `ReplayRequest` preserves the upload field name and reports upload read failures as `InvalidArgumentException`.
+
+### Fixed
+
+- `coverage-gate.php` reads Clover `<metrics>` correctly and stops counting `method` lines as statements; the fallback gate parses report totals.
+- `SiteConfig` cache keys include file size with `clearstatcache()`, invalid-host warnings are rate-limited; `CachedResolver` short-caches empty answers; `DnsGetRecordResolver` skips null MX; `Psr18ClientAdapter` rewinds its body stream and wraps construction errors; `CurlClient` sets `CURLOPT_NOSIGNAL`; `AutoBan` storage failures fail open.
+- Documentation anchors and TOC fixed (`README.hi.md`, `docs/CONFIG.md`, `docs/WAF.md`); integration example links point to files.
+
 ## [2.6.1] - 2026-12-21
 
 ### Security

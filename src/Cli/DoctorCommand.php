@@ -35,6 +35,7 @@ use Throwable;
  * Exit codes: 0 everything is fine; 1 warning or configuration problem;
  * 2 fatal error (config unreadable, invalid return value, unknown user,
  * bad usage).
+ * @psalm-api
  */
 final class DoctorCommand
 {
@@ -142,7 +143,8 @@ final class DoctorCommand
      * Resolve `--user`: null when absent or when the platform has no POSIX lookup
      * (a warning is added), fatal for an unknown account.
      *
-     * @param list<string> $warnings
+     * @param  list<string>     $warnings
+     * @throws RuntimeException
      */
     private function resolveUser(string $user, array &$warnings): ?string
     {
@@ -162,6 +164,7 @@ final class DoctorCommand
 
     /**
      * @param  array<string, string|bool> $options
+     * @throws RuntimeException
      * @return array<string, mixed>
      */
     private function diagnose(array $options): array
@@ -184,12 +187,19 @@ final class DoctorCommand
                 throw new RuntimeException('config file not found: ' . $configPath);
             }
 
+            /** @var mixed $raw */
             $raw = SiteConfig::load($configPath);
             $file = $configPath;
             $source = 'explicit';
         } else {
-            $lookup = $site !== '' ? $site : '__default__';
-            $located = SiteConfig::locate($lookup, $dir);
+            if ($site !== '') {
+                $located = SiteConfig::locate($site, $dir);
+            } else {
+                $defaultFile = $dir . DIRECTORY_SEPARATOR . 'default.php';
+                $located = is_file($defaultFile)
+                    ? ['file' => $defaultFile, 'source' => 'default', 'raw' => SiteConfig::load($defaultFile)]
+                    : null;
+            }
 
             if ($located === null) {
                 throw new RuntimeException(\sprintf(
@@ -201,6 +211,7 @@ final class DoctorCommand
 
             $file = $located['file'];
             $source = $located['source'];
+            /** @var mixed $raw */
             $raw = $located['raw'];
 
             if ($site !== '' && $source === 'default') {
@@ -224,6 +235,7 @@ final class DoctorCommand
             $values = $raw;
         }
 
+        /** @var mixed $canonicalRaw */
         $canonicalRaw = $isSiteConfig ? ($raw['site'] ?? null) : null;
         if (\is_string($canonicalRaw) && trim($canonicalRaw) !== '') {
             $canonical = trim($canonicalRaw);
@@ -241,15 +253,19 @@ final class DoctorCommand
         if ($isSiteConfig) {
             $varDir = \dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'var';
             $slug = SiteConfig::slug($canonical);
-            $values['storage'] ??= [
-                'driver' => 'file',
-                'path' => $varDir . DIRECTORY_SEPARATOR . 'sites' . DIRECTORY_SEPARATOR . $slug,
-            ];
-            $values['log'] ??= [
-                'enabled' => true,
-                'path' => $varDir . DIRECTORY_SEPARATOR . 'log' . DIRECTORY_SEPARATOR . $slug . '.jsonl',
-                'pii' => false,
-            ];
+            if (($values['storage'] ?? null) === null) {
+                $values = array_replace($values, ['storage' => [
+                    'driver' => 'file',
+                    'path' => $varDir . DIRECTORY_SEPARATOR . 'sites' . DIRECTORY_SEPARATOR . $slug,
+                ]]);
+            }
+            if (($values['log'] ?? null) === null) {
+                $values = array_replace($values, ['log' => [
+                    'enabled' => true,
+                    'path' => $varDir . DIRECTORY_SEPARATOR . 'log' . DIRECTORY_SEPARATOR . $slug . '.jsonl',
+                    'pii' => false,
+                ]]);
+            }
         }
 
         $config = new Config($values);
@@ -274,6 +290,7 @@ final class DoctorCommand
         $redirect = null;
 
         if ($isSiteConfig) {
+            /** @var mixed $modeRaw */
             $modeRaw = $raw['mode'] ?? 'off';
             if (\is_string($modeRaw) && \in_array(strtolower($modeRaw), ['off', 'shadow', 'enforce'], true)) {
                 $mode = strtolower($modeRaw);
@@ -285,10 +302,12 @@ final class DoctorCommand
                 $mode = 'off';
             }
 
+            /** @var mixed $formRaw */
             $formRaw = $raw['form'] ?? 'default';
             $form = \is_string($formRaw) && $formRaw !== '' ? $formRaw : 'default';
 
             $responseTypes = ['auto', 'json', 'html', 'silent', 'redirect'];
+            /** @var mixed $responseRaw */
             $responseRaw = $raw['response'] ?? 'auto';
             if (\is_string($responseRaw) && \in_array(strtolower($responseRaw), $responseTypes, true)) {
                 $response = strtolower($responseRaw);
@@ -318,6 +337,7 @@ final class DoctorCommand
         }
 
         $wafEnabled = $config->bool('waf.enabled', false);
+        /** @var mixed $wafModeRaw */
         $wafModeRaw = $isSiteConfig ? ($raw['waf_mode'] ?? null) : null;
         $wafMode = \is_string($wafModeRaw) ? strtolower(trim($wafModeRaw)) : '';
         if ($wafMode === '') {
@@ -332,6 +352,7 @@ final class DoctorCommand
             $wafMode = 'off';
         }
 
+        /** @var mixed $wafResponseRaw */
         $wafResponseRaw = $isSiteConfig ? ($raw['waf_response'] ?? null) : null;
         $wafResponse = \is_string($wafResponseRaw) ? strtolower(trim($wafResponseRaw)) : '';
         if ($wafResponse === '') {
@@ -442,9 +463,10 @@ final class DoctorCommand
         $checks = [];
 
         $add = static function (string $name, bool $enabled, mixed $fields = null) use (&$checks): void {
+            /** @var array<string, mixed> $entry */
             $entry = ['name' => $name, 'enabled' => $enabled];
             if ($fields !== null) {
-                $entry['fields'] = $fields;
+                $entry = array_replace($entry, ['fields' => $fields]);
             }
             $checks[] = $entry;
         };
@@ -583,7 +605,9 @@ final class DoctorCommand
             return null;
         }
 
-        $location = \is_string($raw['location'] ?? null) ? trim($raw['location']) : '';
+        /** @var mixed $locationValue */
+        $locationValue = $raw['location'] ?? null;
+        $location = \is_string($locationValue) ? trim($locationValue) : '';
         $localLocation = $location !== '' && str_starts_with($location, '/') && !str_starts_with($location, '//');
 
         if (!$localLocation) {
@@ -593,14 +617,16 @@ final class DoctorCommand
             );
         }
 
+        /** @var mixed $status */
         $status = $raw['status'] ?? 303;
         if (!\is_int($status) || $status < 300 || $status > 399) {
             $warnings[] = \sprintf('redirect.status must be an integer between 300 and 399 (got %s); using 303', self::describe($status));
             $status = 303;
         }
 
+        /** @var mixed $flag */
         $flag = $raw['flag'] ?? '';
-        if ($flag !== '' && !\is_string($flag)) {
+        if (!\is_string($flag)) {
             $warnings[] = \sprintf('redirect.flag must be a string (got %s); ignored', self::describe($flag));
             $flag = '';
         }
@@ -620,6 +646,7 @@ final class DoctorCommand
      */
     private static function checkUnknownKeys(array $values, array $node, array $root, string $prefix, array &$warnings): void
     {
+        /** @var mixed $value */
         foreach ($values as $key => $value) {
             $path = $prefix === '' ? $key : $prefix . '.' . $key;
 
@@ -633,6 +660,7 @@ final class DoctorCommand
             }
 
             if ($key === 'forms' && $prefix === '' && \is_array($value)) {
+                /** @var mixed $override */
                 foreach ($value as $formId => $override) {
                     if (!\is_array($override)) {
                         $warnings[] = \sprintf('unknown config key: forms.%s (expected an array of overrides)', $formId);
@@ -644,6 +672,7 @@ final class DoctorCommand
                 continue;
             }
 
+            /** @var mixed $schema */
             $schema = $node[$key];
 
             if (
@@ -730,13 +759,14 @@ final class DoctorCommand
 
         $result = [];
 
+        /** @var mixed $pattern */
         foreach ($value as $pattern) {
             if (!\is_string($pattern) || trim($pattern) === '') {
                 $warnings[] = \sprintf('%s entries must be non-empty regular expressions, %s ignored', $key, self::describe($pattern));
                 continue;
             }
 
-            if (@preg_match($pattern, '') === false) {
+            if (!self::isValidRegex($pattern)) {
                 $warnings[] = \sprintf('%s contains an invalid regular expression: %s', $key, $pattern);
                 continue;
             }
@@ -745,6 +775,15 @@ final class DoctorCommand
         }
 
         return $result;
+    }
+
+    private static function isValidRegex(string $pattern): bool
+    {
+        if ($pattern === '') {
+            return false;
+        }
+
+        return @preg_match($pattern, '') !== false;
     }
 
     /**
@@ -769,9 +808,10 @@ final class DoctorCommand
     {
         $typed = [];
 
+        /** @var mixed $value */
         foreach ($values as $key => $value) {
             if (\is_string($key)) {
-                $typed[$key] = $value;
+                $typed = array_replace($typed, [$key => $value]);
             }
         }
 
@@ -794,6 +834,7 @@ final class DoctorCommand
 
         $result = [];
 
+        /** @var mixed $item */
         foreach ($value as $item) {
             if (\is_string($item) && trim($item) !== '') {
                 $result[] = $item;
@@ -875,9 +916,13 @@ final class DoctorCommand
             self::intOf($waf['max_body_bytes'] ?? null, 1048576),
         );
 
-        if (\is_array($report['endpoint'] ?? null)) {
-            $endpointInfo = $report['endpoint'];
-            $rate = \is_array($endpointInfo['rate_limit'] ?? null) ? $endpointInfo['rate_limit'] : [];
+        /** @var mixed $endpointData */
+        $endpointData = $report['endpoint'] ?? null;
+        if (\is_array($endpointData)) {
+            $endpointInfo = $endpointData;
+            /** @var mixed $rateData */
+            $rateData = $endpointInfo['rate_limit'] ?? null;
+            $rate = \is_array($rateData) ? $rateData : [];
             $lines[] = \sprintf(
                 'endpoint: key %s, require_key %s, max_body_bytes %d, max_fields %d, rate_limit %s %d/%d s',
                 ($endpointInfo['key_set'] ?? false) === true ? 'set' : 'missing',
@@ -914,10 +959,12 @@ final class DoctorCommand
                 self::text($check['name'] ?? ''),
             );
 
+            /** @var mixed $fields */
             $fields = $check['fields'] ?? null;
             if (\is_array($fields)) {
                 $parts = [];
                 foreach (['include', 'exclude', 'fields', 'traps'] as $key) {
+                    /** @var mixed $list */
                     $list = $fields[$key] ?? null;
                     if (\is_array($list) && $list !== []) {
                         $parts[] = $key . '=' . implode(',', self::stringList($list));
@@ -935,6 +982,7 @@ final class DoctorCommand
             . \sprintf(' (fields from %s)', self::text($language['fields_source'] ?? 'list'));
 
         if (\is_array($language['fields'] ?? null)) {
+            /** @var mixed $entry */
             foreach ($language['fields'] as $entry) {
                 $rule = \is_array($entry) ? $entry : [];
 
@@ -949,8 +997,10 @@ final class DoctorCommand
             }
         }
 
-        if (\is_array($language['mixed_script'] ?? null)) {
-            $mixed = $language['mixed_script'];
+        /** @var mixed $mixedData */
+        $mixedData = $language['mixed_script'] ?? null;
+        if (\is_array($mixedData)) {
+            $mixed = $mixedData;
             $mixedFields = self::stringList($mixed['fields'] ?? []);
             $mixedExclude = self::stringList($mixed['exclude'] ?? []);
             $lines[] = \sprintf(
@@ -1044,8 +1094,12 @@ final class DoctorCommand
     {
         $encoded = json_encode(
             $payload,
-            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR,
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT | JSON_INVALID_UTF8_SUBSTITUTE,
         );
+
+        if ($encoded === false) {
+            $encoded = '{"error":"result encoding failed"}';
+        }
 
         ($this->out)($encoded . PHP_EOL);
     }

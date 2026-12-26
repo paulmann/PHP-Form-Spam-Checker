@@ -9,6 +9,8 @@ use FormSpamChecker\Data\CheckOutcome;
 use FormSpamChecker\Data\RequestData;
 use FormSpamChecker\Support\FieldFilter;
 use FormSpamChecker\Support\TextNormalizer;
+use InvalidArgumentException;
+use Override;
 
 /**
  * Spam-keyword scoring over the submitted text.
@@ -21,11 +23,16 @@ final readonly class KeywordCheck implements SpamCheckInterface
 {
     public function __construct(private Config $config) {}
 
+    #[Override]
     public function name(): string
     {
         return 'keywords';
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
+    #[Override]
     public function check(RequestData $data): CheckOutcome
     {
         if (!$this->config->bool('keywords.enabled', true)) {
@@ -66,11 +73,12 @@ final readonly class KeywordCheck implements SpamCheckInterface
                 continue;
             }
 
-            $result = @preg_match($pattern, $raw);
+            $onFolded = @preg_match($pattern, $folded);
+            $onRaw = $onFolded === 1 ? 0 : @preg_match($pattern, $raw);
 
-            if ($result === 1) {
+            if ($onFolded === 1 || $onRaw === 1) {
                 $hits['regex:' . $pattern] = 1;
-            } elseif ($result === false) {
+            } elseif ($onFolded === false || $onRaw === false) {
                 $pregFailed = true;
             }
         }
@@ -88,7 +96,8 @@ final readonly class KeywordCheck implements SpamCheckInterface
         }
 
         $total = array_sum($hits);
-        $score = min($this->config->int('keywords.max_score', 90), $total * $perHit);
+        $maxScore = min(100, max(1, $this->config->int('keywords.max_score', 90)));
+        $score = min($maxScore, $total * $perHit);
 
         return CheckOutcome::suspicious(
             $this->name(),

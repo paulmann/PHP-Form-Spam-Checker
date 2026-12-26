@@ -15,6 +15,11 @@ use FormSpamChecker\Config;
  * proxy addresses or CIDR ranges in `ip.trusted_proxies` (alias
  * `waf.trusted_proxies`); only when `REMOTE_ADDR` belongs to that list is the
  * first valid header address accepted.
+ *
+ * Note for proxy operators: `CF-Connecting-IP` and `X-Real-IP` are trusted
+ * only when the proxy is configured in `ip.trusted_proxies`; a reverse proxy
+ * MUST overwrite (not append) these headers, otherwise a client-supplied value
+ * would be trusted. Generic nginx does not strip `CF-Connecting-IP` by default.
  */
 final class ClientIp
 {
@@ -88,9 +93,11 @@ final class ClientIp
      */
     public static function trustedProxies(Config $config): array
     {
+        /** @var mixed $raw */
         $raw = $config->get('ip.trusted_proxies', []);
 
         if ($raw === [] || $raw === '' || $raw === null) {
+            /** @var mixed $raw */
             $raw = $config->get('waf.trusted_proxies', []);
         }
 

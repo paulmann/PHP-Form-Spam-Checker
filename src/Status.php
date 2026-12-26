@@ -10,6 +10,7 @@ namespace FormSpamChecker;
  * A check contributes a status *and* a score; the pipeline aggregates scores
  * against the configured thresholds and lets an explicit Spam verdict from a
  * hard check win regardless of the numeric total.
+ * @psalm-api
  */
 enum Status: string
 {
@@ -34,10 +35,6 @@ enum Status: string
 
     public function label(): string
     {
-        return match ($this) {
-            self::Clean => 'clean',
-            self::Suspicious => 'suspicious',
-            self::Spam => 'spam',
-        };
+        return $this->value;
     }
 }

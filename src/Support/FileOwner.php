@@ -98,8 +98,12 @@ final class FileOwner
             return;
         }
 
-        @chown($path, $owner['uid']);
-        @chgrp($path, $owner['gid']);
+        $ownerOk = @chown($path, $owner['uid']);
+        $groupOk = @chgrp($path, $owner['gid']);
+
+        if (!$ownerOk || !$groupOk) {
+            error_log(\sprintf('[owner] cannot change ownership of %s to %d:%d', $path, $owner['uid'], $owner['gid']));
+        }
     }
 
     /**

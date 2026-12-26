@@ -9,6 +9,8 @@ use FormSpamChecker\Data\CheckOutcome;
 use FormSpamChecker\Data\CheckStatus;
 use FormSpamChecker\Data\RequestData;
 use FormSpamChecker\Support\FieldFilter;
+use InvalidArgumentException;
+use Override;
 
 /**
  * Field length and control characters: oversized payloads are an attack or spam,
@@ -18,11 +20,16 @@ final readonly class LengthCheck implements SpamCheckInterface
 {
     public function __construct(private Config $config) {}
 
+    #[Override]
     public function name(): string
     {
         return 'length';
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
+    #[Override]
     public function check(RequestData $data): CheckOutcome
     {
         if (!$this->config->bool('length.enabled', true)) {
@@ -31,6 +38,7 @@ final readonly class LengthCheck implements SpamCheckInterface
 
         $max = max(1, $this->config->int('length.max', 5000));
         $hardMax = max($max, $this->config->int('length.hard_max', 20000));
+        $hardScore = max(1, min(100, $this->config->int('length.hard_score', 100)));
         $score = 0;
         $evidence = [];
 
@@ -41,7 +49,7 @@ final readonly class LengthCheck implements SpamCheckInterface
                 return new CheckOutcome(
                     $this->name(),
                     CheckStatus::SPAM,
-                    $this->config->int('length.hard_score', 100),
+                    $hardScore,
                     \sprintf('control characters in field "%s"', $field),
                     ['field' => $field],
                 );
@@ -53,14 +61,14 @@ final readonly class LengthCheck implements SpamCheckInterface
                 return new CheckOutcome(
                     $this->name(),
                     CheckStatus::SPAM,
-                    $this->config->int('length.hard_score', 100),
+                    $hardScore,
                     \sprintf('field "%s" is %d characters long (hard max %d)', $field, $length, $hardMax),
                     ['field' => $field, 'length' => $length, 'hard_max' => $hardMax],
                 );
             }
 
             if ($length > $max) {
-                $score += $this->config->int('length.score', 30);
+                $score += max(0, $this->config->int('length.score', 30));
                 $evidence[] = ['field' => $field, 'length' => $length];
             }
         }

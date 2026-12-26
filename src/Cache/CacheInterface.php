@@ -8,16 +8,24 @@ namespace FormSpamChecker\Cache;
  * Simple key/value cache with TTL (PSR-16 shaped).
  *
  * Values are plain PHP data (scalars, arrays) serialised by the adapter. A
- * missing or expired key returns null. A TTL of 0 (the default) means "no
- * automatic expiry", which is used for long-lived entries such as the Bayesian
- * model; remote-response caches always pass an explicit TTL.
+ * missing or expired key returns null. Storing `null` is not supported and
+ * implementations may reject it; use `has()` for a presence check. A TTL of 0
+ * (the default) means "no explicit TTL" — implementations should retain the
+ * entry where the backend allows it, but a PSR-6/PSR-16 backend may apply its
+ * own default lifetime, so callers that need persistence pass an explicit TTL.
+ * @psalm-api
  */
 interface CacheInterface
 {
+    /**
+     * @return mixed The stored value, or null when the key is missing or expired.
+     *               Storing null values is not supported; implementations may reject them.
+     */
     public function get(string $key): mixed;
 
     /**
-     * Store a value. `$ttl <= 0` disables automatic expiry.
+     * Store a value. `$ttl <= 0` means "no explicit TTL" (implementations should
+     * retain the entry without automatic expiry where the backend allows it).
      */
     public function set(string $key, mixed $value, int $ttl = 0): void;
 

@@ -7,6 +7,8 @@ namespace FormSpamChecker\Waf\Rules;
 use FormSpamChecker\Waf\AbstractRule;
 use FormSpamChecker\Waf\WafFinding;
 use FormSpamChecker\Waf\WafRequest;
+use InvalidArgumentException;
+use Override;
 
 /**
  * Requests that probe for well-known vulnerable entry points.
@@ -67,16 +69,22 @@ final class ScannerRule extends AbstractRule
         'hakrawler', 'waybackurls', 'subfinder', 'amass',
     ];
 
+    #[Override]
     public function name(): string
     {
         return 'scanner';
     }
 
+    #[Override]
     protected function defaultEnabled(): bool
     {
         return true;
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
+    #[Override]
     protected function check(WafRequest $request): ?WafFinding
     {
         $paths = [...$this->listOption('paths', self::PATHS), ...$this->listOption('extra_paths', [])];
@@ -120,7 +128,12 @@ final class ScannerRule extends AbstractRule
      */
     private function matchPath(string $path, array $needles): ?string
     {
-        $candidates = $this->decodedVariants(strtolower($path));
+        $path = (string) preg_replace('#/{2,}#', '/', $path);
+        $path = (string) preg_replace('#(^|/)\./#', '$1', $path);
+        $candidates = array_map(
+            static fn(string $candidate): string => strtolower($candidate),
+            $this->decodedVariants(strtolower($path)),
+        );
 
         foreach ($needles as $needle) {
             $needle = strtolower(rtrim(trim($needle), '/'));

@@ -9,6 +9,8 @@ use FormSpamChecker\Config;
 use FormSpamChecker\Data\CheckOutcome;
 use FormSpamChecker\Data\CheckStatus;
 use FormSpamChecker\Data\RequestData;
+use InvalidArgumentException;
+use Override;
 
 /**
  * Behavioural honeypot check with hour-rotating field names.
@@ -37,11 +39,16 @@ final readonly class DynamicHoneypotCheck implements SpamCheckInterface
 
     public function __construct(private Config $config) {}
 
+    #[Override]
     public function name(): string
     {
         return 'dynamic_honeypot';
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
+    #[Override]
     public function check(RequestData $data): CheckOutcome
     {
         if (!$this->config->bool('behavioral.honeypot.dynamic', true)) {
@@ -98,7 +105,7 @@ final readonly class DynamicHoneypotCheck implements SpamCheckInterface
         if (!$present) {
             return CheckOutcome::suspicious(
                 $this->name(),
-                $this->config->int('behavioral.honeypot.missing_score', 10),
+                max(1, min(100, $this->config->int('behavioral.honeypot.missing_score', 10))),
                 'expected dynamic honeypot field is missing',
                 ['expected' => $candidates],
             );
@@ -107,6 +114,9 @@ final readonly class DynamicHoneypotCheck implements SpamCheckInterface
         return CheckOutcome::ham($this->name(), 'dynamic honeypot empty');
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
     private function checkStatic(RequestData $data): CheckOutcome
     {
         $honeypot = new Honeypot($this->config);

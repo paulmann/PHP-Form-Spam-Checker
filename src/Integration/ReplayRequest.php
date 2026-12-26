@@ -6,7 +6,6 @@ namespace FormSpamChecker\Integration;
 
 use Closure;
 use InvalidArgumentException;
-use RuntimeException;
 
 /**
  * Replayable reconstruction of one {@see RejectedStore} record.
@@ -26,6 +25,7 @@ use RuntimeException;
  *  - uploads are replayed as `multipart/form-data` only when their bytes were
  *    stored (`rejected.store_files`); otherwise the replay refuses instead of
  *    silently sending a submission without its attachments.
+ * @psalm-api
  */
 final readonly class ReplayRequest
 {
@@ -44,9 +44,9 @@ final readonly class ReplayRequest
     ];
 
     /**
-     * @param array<string, string>                                            $headers
-     * @param list<array{name: string, type: string, size: int, path: string}> $files
-     * @param list<string>                                                     $warnings
+     * @param array<string, string>                                                           $headers
+     * @param list<array{field: string, name: string, type: string, size: int, path: string}> $files
+     * @param list<string>                                                                    $warnings
      */
     public function __construct(
         public string $method,
@@ -80,18 +80,30 @@ final readonly class ReplayRequest
             throw new InvalidArgumentException('Replay URL must use http or https: ' . $target);
         }
 
-        $request = \is_array($record['request'] ?? null) ? self::stringKeyed($record['request']) : [];
-        $payload = \is_array($record['payload'] ?? null) ? self::stringKeyed($record['payload']) : [];
-        $method = strtoupper(\is_string($request['method'] ?? null) ? $request['method'] : 'POST');
+        /** @var mixed $rawRequest */
+        $rawRequest = $record['request'] ?? null;
+        /** @var mixed $rawPayload */
+        $rawPayload = $record['payload'] ?? null;
+        $request = \is_array($rawRequest) ? self::stringKeyed($rawRequest) : [];
+        $payload = \is_array($rawPayload) ? self::stringKeyed($rawPayload) : [];
+        /** @var mixed $methodValue */
+        $methodValue = $request['method'] ?? null;
+        $method = strtoupper(\is_string($methodValue) ? $methodValue : 'POST');
 
         if (!\in_array($method, ['POST', 'PUT', 'PATCH'], true)) {
             throw new InvalidArgumentException('Only POST, PUT and PATCH requests can be replayed, "'
                 . $method . '" was recorded.');
         }
 
+        /** @var mixed $payloadFields */
+        $payloadFields = $payload['fields'] ?? null;
+        $fields = \is_array($payloadFields) ? self::stringKeyed($payloadFields) : [];
+        /** @var mixed $rawFiles */
+        $rawFiles = $payload['files'] ?? null;
+        $fileMetadata = \is_array($rawFiles) ? $rawFiles : [];
+
         $headers = self::replayHeaders($record);
         $storedFiles = self::storedFiles($payload, $baseDirectory);
-        $fileMetadata = \is_array($payload['files'] ?? null) ? $payload['files'] : [];
         $warnings = [];
 
         if (($record['truncated'] ?? false) === true) {
@@ -104,16 +116,23 @@ final readonly class ReplayRequest
             );
         }
 
-        if ($fileMetadata !== [] && $storedFiles === []) {
+        $expectedUploads = 0;
+        /** @var mixed $meta */
+        foreach ($fileMetadata as $meta) {
+            if (\is_array($meta) && (!\array_key_exists('error', $meta) || $meta['error'] === UPLOAD_ERR_OK)) {
+                $expectedUploads++;
+            }
+        }
+
+        if ($fileMetadata !== [] && ($expectedUploads === 0 || \count($storedFiles) < $expectedUploads)) {
             throw new InvalidArgumentException(
                 'The submission had uploaded files but their bytes were not stored '
-                . '(rejected.store_files=false); replaying without them would send an incomplete submission.',
+                . '(rejected.store_files=false or a copy failed); replaying without them would send an incomplete submission.',
             );
         }
 
         if ($storedFiles !== []) {
             $boundary = '----FormSpamCheckerReplay' . bin2hex(random_bytes(12));
-            $fields = \is_array($payload['fields'] ?? null) ? self::stringKeyed($payload['fields']) : [];
             $body = self::multipartBody($fields, $storedFiles, $boundary);
             $contentType = 'multipart/form-data; boundary=' . $boundary;
 
@@ -133,7 +152,7 @@ final readonly class ReplayRequest
         }
 
         $body = http_build_query(
-            \is_array($payload['fields'] ?? null) ? self::stringKeyed($payload['fields']) : [],
+            $fields,
             '',
             '&',
             PHP_QUERY_RFC1738,
@@ -163,18 +182,26 @@ final readonly class ReplayRequest
      */
     public static function originalUrl(array $record): string
     {
-        $request = \is_array($record['request'] ?? null) ? $record['request'] : [];
-        $url = $request['url'] ?? '';
+        /** @var mixed $rawRequest */
+        $rawRequest = $record['request'] ?? null;
+        $request = \is_array($rawRequest) ? $rawRequest : [];
 
+        /** @var mixed $url */
+        $url = $request['url'] ?? '';
         if (\is_string($url) && $url !== '') {
             return $url;
         }
 
-        $host = \is_string($request['host'] ?? null) ? $request['host'] : '';
-        $uri = \is_string($request['uri'] ?? null) ? $request['uri'] : '';
-        $scheme = \is_string($request['scheme'] ?? null) && $request['scheme'] !== ''
-            ? $request['scheme']
-            : 'https';
+        /** @var mixed $hostValue */
+        $hostValue = $request['host'] ?? null;
+        /** @var mixed $uriValue */
+        $uriValue = $request['uri'] ?? null;
+        /** @var mixed $schemeValue */
+        $schemeValue = $request['scheme'] ?? null;
+
+        $host = \is_string($hostValue) ? $hostValue : '';
+        $uri = \is_string($uriValue) ? $uriValue : '';
+        $scheme = \is_string($schemeValue) && $schemeValue !== '' ? $schemeValue : 'https';
 
         if ($host === '') {
             return $uri;
@@ -205,12 +232,17 @@ final readonly class ReplayRequest
      */
     public static function checkTarget(array $record, ?string $url, bool $allowHostChange): ?string
     {
-        $request = \is_array($record['request'] ?? null) ? $record['request'] : [];
-        $canonical = \is_string($request['canonical_host'] ?? null)
-            ? strtolower(rtrim(trim($request['canonical_host']), '.'))
+        /** @var mixed $rawRequest */
+        $rawRequest = $record['request'] ?? null;
+        $request = \is_array($rawRequest) ? $rawRequest : [];
+        /** @var mixed $canonicalValue */
+        $canonicalValue = $request['canonical_host'] ?? null;
+        $canonical = \is_string($canonicalValue)
+            ? strtolower(rtrim(trim($canonicalValue), '.'))
             : '';
-        $originalHost = $canonical !== '' ? $canonical : self::hostOf(self::originalUrl($record));
-        $target = $url !== null && $url !== '' ? $url : self::originalUrl($record);
+        $originalUrl = self::originalUrl($record);
+        $originalHost = $canonical !== '' ? $canonical : self::hostOf($originalUrl);
+        $target = $url !== null && $url !== '' ? $url : $originalUrl;
 
         if ($target === '') {
             return 'The record has no request URL; pass --url=';
@@ -222,6 +254,12 @@ final readonly class ReplayRequest
             return 'Replay URL has no host: ' . $target;
         }
 
+        $targetScheme = strtolower((string) parse_url($target, PHP_URL_SCHEME));
+
+        if (!\in_array($targetScheme, ['http', 'https'], true)) {
+            return 'Replay URL must use http or https: ' . $target;
+        }
+
         if ($originalHost !== '' && $targetHost !== $originalHost && !$allowHostChange) {
             return \sprintf(
                 'Refusing to replay to a different host: target "%s", record "%s". '
@@ -231,7 +269,47 @@ final readonly class ReplayRequest
             );
         }
 
+        if (!$allowHostChange && $originalUrl !== '' && $url !== null && $url !== '') {
+            $originalScheme = strtolower((string) parse_url($originalUrl, PHP_URL_SCHEME));
+
+            if ($originalScheme !== '' && $targetScheme !== $originalScheme) {
+                return \sprintf(
+                    'Refusing to replay over a different scheme: target "%s", record "%s". '
+                    . 'Pass --allow-host-change to override.',
+                    $targetScheme,
+                    $originalScheme,
+                );
+            }
+
+            $originalPort = self::effectivePort($originalUrl, $originalScheme);
+            $targetPort = self::effectivePort($target, $targetScheme);
+
+            if ($originalPort !== 0 && $targetPort !== 0 && $originalPort !== $targetPort) {
+                return \sprintf(
+                    'Refusing to replay to a different port: target %d, record %d. '
+                    . 'Pass --allow-host-change to override.',
+                    $targetPort,
+                    $originalPort,
+                );
+            }
+        }
+
         return null;
+    }
+
+    private static function effectivePort(string $url, string $scheme): int
+    {
+        $port = parse_url($url, PHP_URL_PORT);
+
+        if (\is_int($port)) {
+            return $port;
+        }
+
+        return match ($scheme) {
+            'http' => 80,
+            'https' => 443,
+            default => 0,
+        };
     }
 
     /**
@@ -316,6 +394,7 @@ final readonly class ReplayRequest
 
         $status = 0;
 
+        /** @var string $header */
         foreach ($responseHeaders as $header) {
             if (preg_match('#^HTTP/\S+\s+(\d{3})#', $header, $matches) === 1) {
                 $status = (int) $matches[1];
@@ -362,8 +441,12 @@ final readonly class ReplayRequest
      */
     private static function replayHeaders(array $record): array
     {
-        $request = \is_array($record['request'] ?? null) ? $record['request'] : [];
-        $stored = \is_array($request['headers'] ?? null) ? $request['headers'] : [];
+        /** @var mixed $rawRequest */
+        $rawRequest = $record['request'] ?? null;
+        $request = \is_array($rawRequest) ? $rawRequest : [];
+        /** @var mixed $rawHeaders */
+        $rawHeaders = $request['headers'] ?? null;
+        $stored = \is_array($rawHeaders) ? $rawHeaders : [];
         $headers = [];
 
         foreach ($stored as $name => $value) {
@@ -393,15 +476,18 @@ final readonly class ReplayRequest
     }
 
     /**
-     * @param  array<string, mixed>                                             $payload
-     * @throws InvalidArgumentException                                         when a stored upload escapes the registry tree or is missing
-     * @return list<array{name: string, type: string, size: int, path: string}>
+     * @param  array<string, mixed>                                                            $payload
+     * @throws InvalidArgumentException                                                        when a stored upload escapes the registry tree or is missing
+     * @return list<array{field: string, name: string, type: string, size: int, path: string}>
      */
     private static function storedFiles(array $payload, ?string $baseDirectory): array
     {
-        $files = \is_array($payload['files'] ?? null) ? $payload['files'] : [];
+        /** @var mixed $rawFiles */
+        $rawFiles = $payload['files'] ?? null;
+        $files = \is_array($rawFiles) ? $rawFiles : [];
         $stored = [];
 
+        /** @var mixed $file */
         foreach ($files as $file) {
             if (!\is_array($file) || ($file['stored'] ?? false) !== true) {
                 continue;
@@ -413,10 +499,16 @@ final readonly class ReplayRequest
                 );
             }
 
-            $relative = \is_string($file['stored_path'] ?? null) ? $file['stored_path'] : '';
+            /** @var mixed $relativeValue */
+            $relativeValue = $file['stored_path'] ?? null;
+            $relative = \is_string($relativeValue) ? $relativeValue : '';
+
+            /** @var mixed $nameValue */
+            $nameValue = $file['name'] ?? null;
+            $name = \is_string($nameValue) ? $nameValue : 'upload.bin';
 
             if ($relative === '') {
-                continue;
+                throw new InvalidArgumentException('Stored upload has no path: ' . (\is_string($nameValue) ? $nameValue : 'unknown'));
             }
 
             $path = self::resolveStoredPath($baseDirectory, $relative);
@@ -425,12 +517,22 @@ final readonly class ReplayRequest
                 throw new InvalidArgumentException('Stored upload is missing or outside the registry tree: ' . $relative);
             }
 
+            /** @var mixed $fieldValue */
+            $fieldValue = $file['field'] ?? null;
+            /** @var mixed $typeValue */
+            $typeValue = $file['type'] ?? null;
+            /** @var mixed $sizeValue */
+            $sizeValue = $file['size'] ?? null;
+
+            $field = \is_string($fieldValue) && $fieldValue !== '' ? $fieldValue : 'file';
+
             $stored[] = [
-                'name' => \is_string($file['name'] ?? null) ? $file['name'] : 'upload.bin',
-                'type' => \is_string($file['type'] ?? null) && $file['type'] !== ''
-                    ? $file['type']
+                'field' => $field,
+                'name' => $name,
+                'type' => \is_string($typeValue) && $typeValue !== ''
+                    ? $typeValue
                     : 'application/octet-stream',
-                'size' => \is_int($file['size'] ?? null) ? $file['size'] : 0,
+                'size' => \is_int($sizeValue) ? $sizeValue : 0,
                 'path' => $path,
             ];
         }
@@ -457,8 +559,8 @@ final readonly class ReplayRequest
     }
 
     /**
-     * @param array<string, mixed>                                             $fields
-     * @param list<array{name: string, type: string, size: int, path: string}> $files
+     * @param array<string, mixed>                                                            $fields
+     * @param list<array{field: string, name: string, type: string, size: int, path: string}> $files
      */
     private static function multipartBody(array $fields, array $files, string $boundary): string
     {
@@ -474,7 +576,7 @@ final readonly class ReplayRequest
             $contents = @file_get_contents($file['path']);
 
             if ($contents === false) {
-                throw new RuntimeException('Cannot read stored upload: ' . $file['path']);
+                throw new InvalidArgumentException('Cannot read stored upload: ' . $file['path']);
             }
 
             $type = self::sanitizeHeader($file['type']);
@@ -483,7 +585,7 @@ final readonly class ReplayRequest
             }
 
             $body .= '--' . $boundary . "\r\n"
-                . 'Content-Disposition: form-data; name="file"; filename="' . self::quote($file['name']) . '"' . "\r\n"
+                . 'Content-Disposition: form-data; name="' . self::quote($file['field']) . '"; filename="' . self::quote($file['name']) . '"' . "\r\n"
                 . 'Content-Type: ' . $type . "\r\n\r\n"
                 . $contents . "\r\n";
         }
@@ -499,6 +601,7 @@ final readonly class ReplayRequest
     {
         $result = [];
 
+        /** @var mixed $value */
         foreach ($fields as $name => $value) {
             $path = $prefix === '' ? $name : $prefix . '[' . $name . ']';
 
@@ -523,9 +626,10 @@ final readonly class ReplayRequest
     {
         $typed = [];
 
+        /** @var mixed $value */
         foreach ($values as $key => $value) {
             if (\is_string($key)) {
-                $typed[$key] = $value;
+                $typed = array_replace($typed, [$key => $value]);
             }
         }
 

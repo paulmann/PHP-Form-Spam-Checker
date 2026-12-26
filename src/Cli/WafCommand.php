@@ -6,8 +6,10 @@ namespace FormSpamChecker\Cli;
 
 use Closure;
 use FormSpamChecker\Config;
+use FormSpamChecker\Integration\WafGuard;
 use FormSpamChecker\Log\ErrorLogLogger;
 use FormSpamChecker\SpamChecker;
+use FormSpamChecker\Support\UriNormalizer;
 use FormSpamChecker\Waf\Waf;
 use FormSpamChecker\Waf\WafRequest;
 use InvalidArgumentException;
@@ -25,6 +27,7 @@ use Throwable;
  * "findings":[...],"reasons":[...]}
  *
  * Exit codes: 0 allow, 2 block, 3 error.
+ * @psalm-api
  */
 final class WafCommand
 {
@@ -42,6 +45,7 @@ final class WafCommand
      *
      * @param Closure(string): void|null $out
      * @param Closure(string): void|null $err
+     * @param (Closure(): string)|null   $in
      */
     public function __construct(?Closure $out = null, ?Closure $err = null, ?Closure $in = null)
     {
@@ -101,16 +105,60 @@ final class WafCommand
                 return self::EXIT_ALLOW;
             }
 
+            $mode = strtolower($config->string('waf.mode', WafGuard::MODE_MONITOR));
+            if (!\in_array($mode, [WafGuard::MODE_OFF, WafGuard::MODE_MONITOR, WafGuard::MODE_BLOCK], true)) {
+                $mode = WafGuard::MODE_OFF;
+            }
+
+            if ($mode === WafGuard::MODE_OFF) {
+                $this->emit([
+                    'blocked' => false,
+                    'status' => 'disabled',
+                    'score' => 0,
+                    'findings' => [],
+                    'reasons' => ['waf mode is off in configuration'],
+                ]);
+
+                return self::EXIT_ALLOW;
+            }
+
+            $skip = self::stringList($config->get('waf.skip', []));
+            if ($skip === []) {
+                $skip = WafGuard::DEFAULT_SKIP;
+            }
+
+            if (!self::shouldInspect($request, $skip, self::stringList($config->get('waf.match', [])))) {
+                $this->emit([
+                    'blocked' => false,
+                    'status' => 'clean',
+                    'score' => 0,
+                    'findings' => [],
+                    'reasons' => ['request excluded by waf_skip/waf_match'],
+                ]);
+
+                return self::EXIT_ALLOW;
+            }
+
+            $storage = null;
+            if (WafGuard::ruleEnabled($config, 'rate_limit')) {
+                try {
+                    $storage = SpamChecker::createStorage($config);
+                } catch (Throwable $exception) {
+                    error_log('[waf-cli] rate-limit storage unavailable, rule disabled: ' . $exception->getMessage());
+                }
+            }
+
             $waf = Waf::withDefaultRules(
                 $config,
                 null,
-                SpamChecker::createStorage($config),
+                $storage,
                 new ErrorLogLogger('waf-cli'),
             );
 
             $verdict = $waf->inspect($request);
+            $blocked = $mode === WafGuard::MODE_BLOCK && $verdict->isBlocked();
             $this->emit([
-                'blocked' => $verdict->isBlocked(),
+                'blocked' => $blocked,
                 'status' => $verdict->status,
                 'score' => $verdict->score,
                 'findings' => array_map(
@@ -120,7 +168,7 @@ final class WafCommand
                 'reasons' => $verdict->reasons(),
             ]);
 
-            return $verdict->isBlocked() ? self::EXIT_BLOCK : self::EXIT_ALLOW;
+            return $blocked ? self::EXIT_BLOCK : self::EXIT_ALLOW;
         } catch (Throwable $exception) {
             $this->emit([
                 'blocked' => false,
@@ -142,6 +190,7 @@ final class WafCommand
     {
         $headers = [];
         if (isset($payload['headers']) && \is_array($payload['headers'])) {
+            /** @var mixed $value */
             foreach ($payload['headers'] as $name => $value) {
                 if (\is_string($name) && \is_string($value)) {
                     $headers[strtolower($name)] = $value;
@@ -151,6 +200,7 @@ final class WafCommand
 
         $cookies = [];
         if (isset($payload['cookies']) && \is_array($payload['cookies'])) {
+            /** @var mixed $value */
             foreach ($payload['cookies'] as $name => $value) {
                 if (\is_string($name) && \is_string($value)) {
                     $cookies[$name] = $value;
@@ -158,9 +208,14 @@ final class WafCommand
             }
         }
 
-        $query = self::stringKeyed(\is_array($payload['query'] ?? null) ? $payload['query'] : []);
-        $fields = self::stringKeyed(\is_array($payload['fields'] ?? null) ? $payload['fields'] : []);
+        /** @var mixed $rawQuery */
+        $rawQuery = $payload['query'] ?? null;
+        /** @var mixed $rawFields */
+        $rawFields = $payload['fields'] ?? null;
+        $query = self::stringKeyed(\is_array($rawQuery) ? $rawQuery : []);
+        $fields = self::stringKeyed(\is_array($rawFields) ? $rawFields : []);
 
+        /** @var mixed $body */
         $body = $payload['body'] ?? '';
         if (!\is_string($body)) {
             $body = '';
@@ -172,23 +227,28 @@ final class WafCommand
             ? (int) $contentLengthSource
             : \strlen($body);
 
+        /** @var mixed $now */
         $now = $payload['now'] ?? null;
 
+        /** @var mixed $method */
         $method = $payload['method'] ?? 'GET';
         if (!\is_string($method) || $method === '') {
             $method = 'GET';
         }
 
+        /** @var mixed $uri */
         $uri = $payload['uri'] ?? '/';
         if (!\is_string($uri) || $uri === '') {
             $uri = '/';
         }
 
+        /** @var mixed $ip */
         $ip = $payload['ip'] ?? '';
         if (!\is_string($ip)) {
             $ip = '';
         }
 
+        /** @var mixed $formId */
         $formId = $payload['form'] ?? 'default';
         if (!\is_string($formId)) {
             $formId = 'default';
@@ -217,9 +277,10 @@ final class WafCommand
     private static function stringKeyed(array $values): array
     {
         $typed = [];
+        /** @var mixed $value */
         foreach ($values as $key => $value) {
             if (\is_string($key)) {
-                $typed[$key] = $value;
+                $typed = array_replace($typed, [$key => $value]);
             }
         }
 
@@ -227,7 +288,80 @@ final class WafCommand
     }
 
     /**
+     * @param  mixed        $value
+     * @return list<string>
+     */
+    private static function stringList(mixed $value): array
+    {
+        if (\is_string($value)) {
+            return trim($value) === '' ? [] : [$value];
+        }
+
+        if (!\is_array($value)) {
+            return [];
+        }
+
+        $result = [];
+        /** @var mixed $item */
+        foreach ($value as $item) {
+            if (\is_string($item) && $item !== '') {
+                $result[] = $item;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Mirror WafGuard::shouldInspect(): waf_skip / waf_match filter the
+     * request before the rules run.
+     *
+     * @param list<string> $skip
+     * @param list<string> $match
+     */
+    private static function shouldInspect(WafRequest $request, array $skip, array $match): bool
+    {
+        $rawUri = $request->uri;
+        $rawPath = $request->path();
+        $normalizedUri = UriNormalizer::normalize($rawUri);
+        $normalizedPath = UriNormalizer::normalize($rawPath);
+
+        foreach ($skip as $pattern) {
+            if (self::matches($pattern, $normalizedUri) || self::matches($pattern, $normalizedPath)) {
+                return false;
+            }
+        }
+
+        if ($match === []) {
+            return true;
+        }
+
+        foreach ($match as $pattern) {
+            if (
+                self::matches($pattern, $rawUri)
+                || self::matches($pattern, $rawPath)
+                || self::matches($pattern, $normalizedUri)
+                || self::matches($pattern, $normalizedPath)
+            ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static function matches(string $pattern, string $uri): bool
+    {
+        if ($pattern === '') {
+            return false;
+        }
+
+        return @preg_match($pattern, $uri) === 1;
+    }
+
+    /**
      * @param  list<string>               $args
+     * @throws InvalidArgumentException
      * @return array<string, string|bool>
      */
     private function parse(array $args): array
@@ -277,30 +411,31 @@ final class WafCommand
     }
 
     /**
-     * @param array<string, string|bool> $options
+     * @param  array<string, string|bool> $options
+     * @throws InvalidArgumentException
      */
     private function readPayload(array $options): string
     {
         foreach (['json', 'base64', 'positional'] as $source) {
-            if (isset($options[$source]) && \is_string($options[$source])) {
+            $raw = $options[$source] ?? null;
+            if (\is_string($raw)) {
                 if ($source === 'json') {
-                    return $options[$source];
+                    return $raw;
                 }
 
-                $decoded = base64_decode($options[$source], true);
+                $decoded = base64_decode($raw, true);
                 if ($decoded === false) {
-                    throw new InvalidArgumentException(\sprintf('Payload in "--%s" is not valid base64.', $source));
+                    $label = $source === 'positional' ? 'the positional argument' : '--' . $source;
+
+                    throw new InvalidArgumentException(\sprintf('Payload in %s is not valid base64.', $label));
                 }
 
                 return $decoded;
             }
         }
 
-        if (($options['stdin'] ?? false) === true || stream_isatty(STDIN) === false) {
+        if (($options['stdin'] ?? false) === true || self::pipedStdinHasData()) {
             $stdin = ($this->in)();
-            if (!\is_string($stdin)) {
-                $stdin = '';
-            }
             if (trim($stdin) !== '') {
                 return $stdin;
             }
@@ -310,11 +445,32 @@ final class WafCommand
     }
 
     /**
+     * Piped STDIN is read automatically only when bytes are already waiting:
+     * an inherited open pipe with no data must not block forever.
+     */
+    private static function pipedStdinHasData(): bool
+    {
+        if (!\defined('STDIN') || stream_isatty(STDIN)) {
+            return false;
+        }
+
+        $read = [STDIN];
+        $write = [];
+        $except = [];
+        $ready = @stream_select($read, $write, $except, 0, 0);
+
+        // stream_select() cannot inspect pipes on Windows: fall back to reading.
+        return $ready === false || $ready > 0;
+    }
+
+    /**
+     * @throws InvalidArgumentException
      * @return array<string, mixed>
      */
     private function decode(string $raw): array
     {
         try {
+            /** @var mixed $data */
             $data = json_decode(trim($raw), true, 64, JSON_THROW_ON_ERROR);
         } catch (JsonException $exception) {
             throw new InvalidArgumentException('Payload is not valid JSON: ' . $exception->getMessage());
@@ -324,10 +480,16 @@ final class WafCommand
             throw new InvalidArgumentException('Payload must be a JSON object.');
         }
 
+        if ($data !== [] && array_is_list($data)) {
+            throw new InvalidArgumentException('Payload must be a JSON object.');
+        }
+
+        /** @var array<string, mixed> $payload */
         $payload = [];
+        /** @var mixed $value */
         foreach ($data as $key => $value) {
             if (\is_string($key)) {
-                $payload[$key] = $value;
+                $payload = array_replace($payload, [$key => $value]);
             }
         }
 
@@ -339,7 +501,9 @@ final class WafCommand
      */
     private function emit(array $payload): void
     {
-        ($this->out)(json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . PHP_EOL);
+        $json = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+
+        ($this->out)(($json === false ? '{"blocked":false,"status":"error","score":0,"findings":[],"reasons":["result encoding failed"]}' : $json) . PHP_EOL);
     }
 
     public static function usage(): string

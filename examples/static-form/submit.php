@@ -32,18 +32,24 @@ $guard = FormGuard::boot('static.example', __DIR__);
 $guard->run();
 
 // A clean submission reaches the application.
-$name = trim((string) ($_POST['name'] ?? ''));
-$email = trim((string) ($_POST['email'] ?? ''));
+$name = is_string($_POST['name'] ?? null) ? trim($_POST['name']) : '';
+$email = is_string($_POST['email'] ?? null) ? trim($_POST['email']) : '';
 
 if ($name === '' || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
     http_response_code(422);
     header('Content-Type: application/json; charset=utf-8');
+    $body = json_encode(
+        ['ok' => false, 'message' => 'Проверьте имя и e-mail.'],
+        JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE,
+    );
 
-    exit((string) json_encode(['ok' => false, 'message' => 'Проверьте имя и e-mail.'], JSON_UNESCAPED_UNICODE));
+    exit($body === false ? '{"ok":false,"message":"Ошибка кодирования ответа."}' : $body);
 }
 
 header('Content-Type: application/json; charset=utf-8');
-echo (string) json_encode([
+$body = json_encode([
     'ok' => true,
     'message' => 'Спасибо, ' . $name . '! Заявка принята (в демо письмо не отправляется).',
-], JSON_UNESCAPED_UNICODE);
+], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+
+echo $body === false ? '{"ok":false,"message":"Ошибка кодирования ответа."}' : $body;

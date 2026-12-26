@@ -10,6 +10,8 @@ use FormSpamChecker\Data\CheckStatus;
 use FormSpamChecker\Data\RequestData;
 use FormSpamChecker\Dns\ResolverInterface;
 use FormSpamChecker\Support\EmailAddress;
+use InvalidArgumentException;
+use Override;
 
 /**
  * Domain-level DMARC trust signal for the e-mail domain claimed in a form field.
@@ -32,11 +34,16 @@ final readonly class DmarcCheck implements SpamCheckInterface
         private Config $config,
     ) {}
 
+    #[Override]
     public function name(): string
     {
         return 'dmarc';
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
+    #[Override]
     public function check(RequestData $data): CheckOutcome
     {
         $check = $this->name();

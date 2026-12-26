@@ -9,6 +9,7 @@ use FormSpamChecker\Data\RequestData;
 use FormSpamChecker\Data\Verdict;
 use FormSpamChecker\SpamChecker;
 use FormSpamChecker\Support\UriNormalizer;
+use InvalidArgumentException;
 use Throwable;
 
 /**
@@ -26,6 +27,7 @@ use Throwable;
  *
  * Modes: off (nothing runs), shadow (verdict computed and logged, request
  * always passes), enforce (spam is answered and the application never sees it).
+ * @psalm-api
  */
 final class FormGuard
 {
@@ -84,6 +86,7 @@ final class FormGuard
             return self::disabled($site);
         }
 
+        /** @var mixed $modeValue */
         $modeValue = $raw['mode'] ?? self::MODE_OFF;
         $mode = \is_string($modeValue) ? strtolower($modeValue) : self::MODE_OFF;
         if (!\in_array($mode, [self::MODE_OFF, self::MODE_SHADOW, self::MODE_ENFORCE], true)) {
@@ -91,39 +94,59 @@ final class FormGuard
         }
 
         $values = [];
+        /** @var mixed $rawValues */
         $rawValues = $raw['config'] ?? null;
         if (\is_array($rawValues)) {
+            /** @var mixed $value */
             foreach ($rawValues as $key => $value) {
                 if (\is_string($key)) {
-                    $values[$key] = $value;
+                    $values = array_replace($values, [$key => $value]);
                 }
             }
         }
 
+        /** @var mixed $auto */
         $auto = $raw['auto'] ?? $values['auto'] ?? false;
         $values['auto'] = \is_bool($auto) ? $auto : filter_var($auto, FILTER_VALIDATE_BOOL) === true;
 
+        /** @var mixed $rawSite */
         $rawSite = $raw['site'] ?? null;
-        $resolvedSite = \is_string($rawSite) && trim($rawSite) !== '' ? trim($rawSite) : $site;
+        $configuredSite = \is_string($rawSite) && trim($rawSite) !== '' ? trim($rawSite) : '';
+
+        if ($configuredSite !== '') {
+            $resolvedSite = $configuredSite;
+        } elseif ($located['source'] === 'default' || !SiteConfig::isValidHost(SiteConfig::normaliseHost($site))) {
+            // Unknown hosts all fall back to default.php: sharing one "default"
+            // slug prevents unbounded per-Host directory/file creation.
+            $resolvedSite = 'default';
+        } else {
+            $resolvedSite = $site;
+        }
 
         $varDir = \dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'var';
         $slug = SiteConfig::slug($resolvedSite);
 
-        $values['storage'] ??= [
-            'driver' => 'file',
-            'path' => $varDir . DIRECTORY_SEPARATOR . 'sites' . DIRECTORY_SEPARATOR . $slug,
-        ];
+        if (($values['storage'] ?? null) === null) {
+            $values = array_replace($values, ['storage' => [
+                'driver' => 'file',
+                'path' => $varDir . DIRECTORY_SEPARATOR . 'sites' . DIRECTORY_SEPARATOR . $slug,
+            ]]);
+        }
 
-        $values['log'] ??= [
-            'enabled' => true,
-            'path' => $varDir . DIRECTORY_SEPARATOR . 'log' . DIRECTORY_SEPARATOR . $slug . '.jsonl',
-            'pii' => false,
-        ];
+        if (($values['log'] ?? null) === null) {
+            $values = array_replace($values, ['log' => [
+                'enabled' => true,
+                'path' => $varDir . DIRECTORY_SEPARATOR . 'log' . DIRECTORY_SEPARATOR . $slug . '.jsonl',
+                'pii' => false,
+            ]]);
+        }
 
         $config = new Config($values);
 
+        /** @var mixed $formValue */
         $formValue = $raw['form'] ?? 'default';
 
+        /** @var mixed $responseValue */
         $responseValue = $raw['response'] ?? 'auto';
         $responseType = \is_string($responseValue) ? strtolower($responseValue) : 'auto';
         if (!\in_array($responseType, ['auto', 'json', 'html', 'silent', 'redirect'], true)) {
@@ -191,6 +214,7 @@ final class FormGuard
             return false;
         }
 
+        /** @var mixed $uriValue */
         $uriValue = $server['REQUEST_URI'] ?? '';
         $uri = \is_string($uriValue) ? $uriValue : '';
         $normalized = UriNormalizer::normalize($uri);
@@ -215,8 +239,9 @@ final class FormGuard
     }
 
     /**
-     * @param array<string, mixed> $server
-     * @param array<string, mixed> $fields
+     * @param  array<string, mixed>     $server
+     * @param  array<string, mixed>     $fields
+     * @throws InvalidArgumentException
      */
     public function evaluate(array $server, array $fields): Verdict
     {
@@ -273,30 +298,28 @@ final class FormGuard
     }
 
     /**
-     * Answer a spam submission and terminate.
-     *
-     * @param array<string, mixed> $server
-     */
-    /**
      * Build the response for a spam submission without producing output.
-     *
      * Kept separate from {@see reject()} so the response matrix (json/html/
      * silent, auto-detection, status codes) is unit-testable.
      *
      * @param  array<string, mixed>                                             $server
      * @return array{status: int, headers: array<string, string>, body: string}
+     * @psalm-suppress UnusedParam
      */
     public function buildResponse(Verdict $verdict, array $server = []): array
     {
         $type = $this->responseType;
 
         if ($type === 'auto') {
+            /** @var mixed $acceptValue */
             $acceptValue = $server['HTTP_ACCEPT'] ?? $_SERVER['HTTP_ACCEPT'] ?? '';
             $accept = \is_string($acceptValue) ? $acceptValue : '';
 
+            /** @var mixed $uriValue */
             $uriValue = $server['REQUEST_URI'] ?? $_SERVER['REQUEST_URI'] ?? '';
             $uri = \is_string($uriValue) ? $uriValue : '';
 
+            /** @var mixed $requestedWithValue */
             $requestedWithValue = $server['HTTP_X_REQUESTED_WITH'] ?? $_SERVER['HTTP_X_REQUESTED_WITH'] ?? '';
             $ajax = \is_string($requestedWithValue) && strtolower(trim($requestedWithValue)) === 'xmlhttprequest';
 
@@ -352,14 +375,14 @@ final class FormGuard
      * can capture without terminating. Fail-open: returns null and logs when the
      * registry is disabled or unavailable, and never changes the verdict.
      *
-     * @param  array<string, mixed>      $server
+     * @param  array<string, mixed>|null $server raw $_SERVER (null = superglobal)
      * @param  array<string, mixed>|null $fields raw $_POST (null = superglobal)
      * @param  array<string, mixed>|null $files  raw $_FILES (null = superglobal)
      * @return array<string, mixed>|null the stored record, if any
      */
     public function captureRejected(
         Verdict $verdict,
-        array $server = [],
+        ?array $server = null,
         ?array $fields = null,
         bool $wouldReject = true,
         ?array $files = null,
@@ -377,6 +400,8 @@ final class FormGuard
         }
 
         try {
+            $server ??= self::stringKeyed($_SERVER);
+
             if ($fields === null) {
                 /** @var array<string, mixed> $fields */
                 $fields = $_POST;
@@ -426,11 +451,13 @@ final class FormGuard
             $this->captureRejected($verdict, $server, $fields);
         }
 
+        /** @var mixed $requestUri */
         $requestUri = $server['REQUEST_URI'] ?? $_SERVER['REQUEST_URI'] ?? '';
         if (!\is_string($requestUri)) {
             $requestUri = '';
         }
 
+        /** @var mixed $remoteAddress */
         $remoteAddress = $server['REMOTE_ADDR'] ?? $_SERVER['REMOTE_ADDR'] ?? '';
         if (!\is_string($remoteAddress)) {
             $remoteAddress = '';
@@ -459,8 +486,9 @@ final class FormGuard
         exit;
     }
     /**
-     * @param array<string, mixed> $fields
-     * @param array<string, mixed> $server
+     * @param  array<string, mixed>     $fields
+     * @param  array<string, mixed>     $server
+     * @throws InvalidArgumentException
      */
     public static function evaluateFor(
         string $site,
@@ -517,16 +545,26 @@ final class FormGuard
             return null;
         }
 
-        $location = \is_string($raw['location'] ?? null) ? trim($raw['location']) : '';
-        if ($location === '' || !str_starts_with($location, '/') || str_starts_with($location, '//')) {
+        /** @var mixed $locationValue */
+        $locationValue = $raw['location'] ?? null;
+        $location = \is_string($locationValue) ? trim($locationValue) : '';
+        if (
+            $location === ''
+            || !str_starts_with($location, '/')
+            || str_starts_with($location, '//')
+            || str_contains($location, '\\')
+            || preg_match('/[\x00-\x1f\x7f]/', $location) === 1
+        ) {
             return null;
         }
 
+        /** @var mixed $status */
         $status = $raw['status'] ?? 303;
         if (!\is_int($status) || $status < 300 || $status > 399) {
             $status = 303;
         }
 
+        /** @var mixed $flag */
         $flag = $raw['flag'] ?? '';
         if (!\is_string($flag)) {
             $flag = '';
@@ -559,14 +597,35 @@ final class FormGuard
 
     private static function detectSite(): string
     {
-        $hostValue = $_SERVER['HTTP_HOST'] ?? '';
-        $host = \is_string($hostValue) ? $hostValue : '';
+        $host = self::scalarString($_SERVER['HTTP_HOST'] ?? '');
 
         if ($host === '') {
             return 'default';
         }
 
         return strtolower(preg_replace('/:\d+$/', '', $host) ?? $host);
+    }
+
+    /**
+     * @param  array<mixed>         $values
+     * @return array<string, mixed>
+     */
+    private static function stringKeyed(array $values): array
+    {
+        $typed = [];
+        /** @var mixed $value */
+        foreach ($values as $key => $value) {
+            if (\is_string($key)) {
+                $typed = array_replace($typed, [$key => $value]);
+            }
+        }
+
+        return $typed;
+    }
+
+    private static function scalarString(mixed $value): string
+    {
+        return \is_scalar($value) ? (string) $value : '';
     }
 
     /**
@@ -580,6 +639,7 @@ final class FormGuard
         }
 
         $result = [];
+        /** @var mixed $item */
         foreach ($value as $item) {
             if (\is_string($item) && $item !== '') {
                 $result[] = $item;
@@ -591,6 +651,23 @@ final class FormGuard
 
     private function matches(string $pattern, string $uri): bool
     {
-        return @preg_match($pattern, $uri) === 1;
+        if ($pattern === '') {
+            return false;
+        }
+
+        $result = @preg_match($pattern, $uri);
+
+        if ($result === false) {
+            /** @var array<string, true> $warned */
+            static $warned = [];
+            if (!isset($warned[$pattern])) {
+                $warned[$pattern] = true;
+                error_log('[spam-guard] invalid match/skip regular expression: ' . $pattern);
+            }
+
+            return false;
+        }
+
+        return $result === 1;
     }
 }

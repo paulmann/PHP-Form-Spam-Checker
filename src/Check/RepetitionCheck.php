@@ -9,6 +9,8 @@ use FormSpamChecker\Data\CheckOutcome;
 use FormSpamChecker\Data\RequestData;
 use FormSpamChecker\Support\FieldFilter;
 use FormSpamChecker\Support\TextNormalizer;
+use InvalidArgumentException;
+use Override;
 
 /**
  * Repetition heuristics: keyboard mashing and duplicated words are typical of
@@ -18,11 +20,16 @@ final readonly class RepetitionCheck implements SpamCheckInterface
 {
     public function __construct(private Config $config) {}
 
+    #[Override]
     public function name(): string
     {
         return 'repetition';
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
+    #[Override]
     public function check(RequestData $data): CheckOutcome
     {
         if (!$this->config->bool('repetition.enabled', true)) {
@@ -37,13 +44,15 @@ final readonly class RepetitionCheck implements SpamCheckInterface
 
         $hits = 0;
         $evidence = [];
+        $maxScore = min(100, max(1, $this->config->int('repetition.max_score', 60)));
+        $perHit = max(1, $this->config->int('repetition.score', 25));
 
         $minRun = max(3, $this->config->int('repetition.min_run', 12));
         $runs = preg_match_all('/(\S)\1{' . ($minRun - 1) . ',}/u', $text, $matches);
         if ($runs === false) {
             return CheckOutcome::suspicious(
                 $this->name(),
-                max(1, $this->config->int('repetition.score', 25)),
+                min($maxScore, $perHit),
                 'regex evaluation failed; repetition check cannot clear the text',
             );
         }
@@ -72,10 +81,7 @@ final readonly class RepetitionCheck implements SpamCheckInterface
 
         return CheckOutcome::suspicious(
             $this->name(),
-            min(
-                $this->config->int('repetition.max_score', 60),
-                $hits * max(1, $this->config->int('repetition.score', 25)),
-            ),
+            min($maxScore, $hits * $perHit),
             \sprintf('%d repetition pattern(s)', $hits),
             $evidence,
         );

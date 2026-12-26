@@ -12,6 +12,8 @@ use FormSpamChecker\Dns\ResolverInterface;
 use FormSpamChecker\Support\EmailAddress;
 use FormSpamChecker\Support\SpfEvaluator;
 use FormSpamChecker\Support\SpfResult;
+use InvalidArgumentException;
+use Override;
 
 /**
  * Domain-level SPF trust signal for the e-mail domain claimed in a form field.
@@ -42,11 +44,16 @@ final readonly class SpfCheck implements SpamCheckInterface
         private Config $config,
     ) {}
 
+    #[Override]
     public function name(): string
     {
         return 'spf';
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
+    #[Override]
     public function check(RequestData $data): CheckOutcome
     {
         $check = $this->name();
@@ -76,6 +83,7 @@ final readonly class SpfCheck implements SpamCheckInterface
         $reasons = [];
         $score = 0;
         $temporary = 0;
+        $problemFound = false;
 
         foreach ($uniqueDomains as $domain) {
             $evaluation = $evaluator->evaluate($domain, $data->ip);
@@ -95,15 +103,18 @@ final readonly class SpfCheck implements SpamCheckInterface
                 continue;
             }
 
+            $problemFound = true;
             $score += $missingScore;
             $reasons[] = \sprintf('SPF %s for "%s": %s', $evaluation->result->value, $domain, $evaluation->reason);
         }
 
-        if ($score === 0) {
-            if ($temporary > 0 && $temporary === \count($uniqueDomains)) {
+        if (!$problemFound) {
+            if ($temporary > 0) {
                 return CheckOutcome::uncertain(
                     $check,
-                    'SPF lookup failed for every claimed domain (temporary DNS error)',
+                    $temporary === \count($uniqueDomains)
+                        ? 'SPF lookup failed for every claimed domain (temporary DNS error)'
+                        : 'SPF lookup failed for at least one claimed domain (temporary DNS error)',
                     $evidence,
                 );
             }
@@ -117,13 +128,18 @@ final readonly class SpfCheck implements SpamCheckInterface
             );
         }
 
+        if ($score === 0) {
+            return new CheckOutcome($check, CheckStatus::HAM, 0, implode('; ', array_unique($reasons)), $evidence);
+        }
+
         return CheckOutcome::suspicious($check, min(100, $score), implode('; ', array_unique($reasons)), $evidence);
     }
 
     /**
      * Record-presence fallback used when the request has no usable client IP.
      *
-     * @param list<string> $domains
+     * @param  list<string>             $domains
+     * @throws InvalidArgumentException
      */
     private function checkRecordPresence(
         string $check,
@@ -134,6 +150,7 @@ final readonly class SpfCheck implements SpamCheckInterface
         $evidence = [];
         $reasons = [];
         $score = 0;
+        $problemFound = false;
 
         foreach ($domains as $domain) {
             $records = $evaluator->spfRecords($domain);
@@ -149,13 +166,14 @@ final readonly class SpfCheck implements SpamCheckInterface
                 continue;
             }
 
+            $problemFound = true;
             $score += $missingScore;
             $reasons[] = $count > 1
                 ? \sprintf('multiple SPF records for "%s"', $domain)
                 : \sprintf('no SPF record for "%s"', $domain);
         }
 
-        if ($score === 0) {
+        if (!$problemFound) {
             return new CheckOutcome(
                 $check,
                 CheckStatus::HAM,
@@ -163,6 +181,10 @@ final readonly class SpfCheck implements SpamCheckInterface
                 'every claimed e-mail domain publishes an SPF policy',
                 $evidence,
             );
+        }
+
+        if ($score === 0) {
+            return new CheckOutcome($check, CheckStatus::HAM, 0, implode('; ', array_unique($reasons)), $evidence);
         }
 
         return CheckOutcome::suspicious($check, min(100, $score), implode('; ', array_unique($reasons)), $evidence);

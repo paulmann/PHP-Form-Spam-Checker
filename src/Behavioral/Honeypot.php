@@ -122,7 +122,7 @@ final readonly class Honeypot
         $prefix = $this->prefix();
 
         foreach ($data->fields as $name => $raw) {
-            if (!\is_string($raw)) {
+            if (!self::isFieldName($name) || !\is_string($raw)) {
                 continue;
             }
 
@@ -146,6 +146,15 @@ final readonly class Honeypot
         }
 
         return null;
+    }
+
+    /**
+     * PHP stores numeric-string keys of $_POST as int despite the
+     * array<string, mixed> contract, so the runtime check stays.
+     */
+    private static function isFieldName(mixed $name): bool
+    {
+        return \is_string($name);
     }
 
     /**
@@ -181,6 +190,7 @@ final readonly class Honeypot
     {
         $fields = [];
 
+        /** @var mixed $field */
         foreach ($this->config->array('honeypot.traps', []) as $field) {
             if (\is_string($field) && $field !== '') {
                 $fields[] = $field;
@@ -207,6 +217,7 @@ final readonly class Honeypot
             $configured = $this->config->array('honeypot.fields', []);
         }
 
+        /** @var mixed $field */
         foreach ($configured as $field) {
             if (\is_string($field) && $field !== '') {
                 $fields[] = $field;

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace FormSpamChecker\Dns;
 
+use Override;
+
 /**
  * Resolver backed by PHP's DNS functions.
  *
@@ -16,6 +18,7 @@ final readonly class DnsGetRecordResolver implements ResolverInterface
     /**
      * @return list<string>
      */
+    #[Override]
     public function txt(string $name): array
     {
         $records = @dns_get_record($name, DNS_TXT);
@@ -28,6 +31,7 @@ final readonly class DnsGetRecordResolver implements ResolverInterface
         foreach ($records as $record) {
             if (isset($record['entries']) && \is_array($record['entries'])) {
                 $parts = [];
+                /** @var mixed $part */
                 foreach ($record['entries'] as $part) {
                     if (\is_string($part)) {
                         $parts[] = $part;
@@ -48,6 +52,7 @@ final readonly class DnsGetRecordResolver implements ResolverInterface
     /**
      * @return list<string>
      */
+    #[Override]
     public function a(string $name): array
     {
         $records = @dns_get_record($name, DNS_A);
@@ -69,6 +74,7 @@ final readonly class DnsGetRecordResolver implements ResolverInterface
     /**
      * @return list<string>
      */
+    #[Override]
     public function mx(string $name): array
     {
         $records = @dns_get_record($name, DNS_MX);
@@ -79,9 +85,17 @@ final readonly class DnsGetRecordResolver implements ResolverInterface
 
         $values = [];
         foreach ($records as $record) {
-            if (isset($record['target']) && \is_string($record['target'])) {
-                $values[] = strtolower(rtrim($record['target'], '.'));
+            if (!isset($record['target']) || !\is_string($record['target'])) {
+                continue;
             }
+
+            $target = strtolower(rtrim($record['target'], '.'));
+            // RFC 7505 null MX ("MX 0 ."): no mail host exists.
+            if ($target === '') {
+                continue;
+            }
+
+            $values[] = $target;
         }
 
         return $values;

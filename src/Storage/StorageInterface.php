@@ -17,7 +17,9 @@ interface StorageInterface
      * Atomically increment a counter and return the new value.
      *
      * If the key does not exist or has expired, the counter starts at 1 and
-     * gets a fresh TTL.
+     * gets a fresh TTL. An existing, non-expired counter must keep its
+     * original expiry: implementations must NOT extend the TTL on increment
+     * (fixed window), otherwise window semantics differ per backend.
      */
     public function increment(string $key, int $ttl): int;
 

@@ -51,6 +51,7 @@ final readonly class FieldFilter
         $include = [];
         $exclude = [];
 
+        /** @var mixed $fields */
         $fields = $config->get($check . '.fields');
         if (\is_string($fields) && trim($fields) !== '') {
             $include[] = self::normalise($fields);
@@ -113,7 +114,9 @@ final readonly class FieldFilter
      */
     public static function normalise(string $field): string
     {
-        return strtolower((string) preg_replace('/[^A-Za-zА-Яа-яЁё0-9]+/u', '', $field));
+        $field = TextNormalizer::scrubUtf8($field);
+
+        return strtolower((string) preg_replace('/[^\p{L}\p{N}]+/u', '', $field));
     }
 
     /**
@@ -141,6 +144,7 @@ final readonly class FieldFilter
         }
 
         $names = [];
+        /** @var mixed $item */
         foreach ($value as $item) {
             if (\is_string($item) && trim($item) !== '') {
                 $names[] = self::normalise($item);

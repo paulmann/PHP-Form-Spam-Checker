@@ -30,6 +30,8 @@ $cache = new FileCache(sys_get_temp_dir() . '/php-form-spam-checker-bayes/cache'
 $storage = new CacheModelStorage($cache);
 
 $classifier = new Classifier($storage, minDocuments: 4, threshold: 0.92);
+// Start from a clean model so repeated demo runs are reproducible.
+$classifier->reset();
 
 // ---------------------------------------------------------------- training
 // One document per line in the CLI; a string per document here.

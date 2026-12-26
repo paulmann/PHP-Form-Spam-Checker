@@ -7,6 +7,7 @@ namespace FormSpamChecker\Waf\Rules;
 use FormSpamChecker\Waf\AbstractRule;
 use FormSpamChecker\Waf\WafFinding;
 use FormSpamChecker\Waf\WafRequest;
+use Override;
 
 /**
  * Operating-system command injection signatures.
@@ -27,9 +28,11 @@ final class CommandInjectionRule extends AbstractRule
     private const array PATTERNS = [
         // Shell chaining into an executable. The pipe is intentionally absent
         // here: it is the Markdown table separator and would match "| id |".
+        // A command name followed by "=" is a query or form parameter
+        // (&id=5, &cat=2); "\b" already keeps HTML entities (&copy;) out.
         '/[;&]\s*(?:cat|tac|head|tail|less|more|ls|dir|wget|curl|nc|netcat|ncat|bash|sh|zsh|ksh|dash'
             . '|python[0-9.]*|perl|ruby|php|node|chmod|chown|whoami|id|uname|hostname|ps|kill|rm|mv'
-            . '|cp|echo|sleep|nslookup|dig|telnet|ssh|scp|env|export|printenv)\b/i',
+            . '|cp|echo|sleep|nslookup|dig|telnet|ssh|scp|env|export|printenv)\b(?!\s*=)/i',
         // Piping into a shell or a raw network tool.
         '/\|\s*(?:sh|bash|zsh|ksh|dash|nc|netcat|ncat|cat|perl|python[0-9.]*|php|ruby)\b/i',
         // Command substitution that actually contains a command.
@@ -44,16 +47,19 @@ final class CommandInjectionRule extends AbstractRule
         '/\b(?:type|dir|copy|del|move)\s+[a-z]:\\\\/i',
     ];
 
+    #[Override]
     public function name(): string
     {
         return 'command_injection';
     }
 
+    #[Override]
     protected function defaultEnabled(): bool
     {
         return true;
     }
 
+    #[Override]
     protected function check(WafRequest $request): ?WafFinding
     {
         $patterns = $this->patternList('patterns', self::PATTERNS);

@@ -16,4 +16,8 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/autoload.php';
 
-FormSpamChecker\Integration\WafGuard::boot()->run();
+try {
+    FormSpamChecker\Integration\WafGuard::boot()->run();
+} catch (\Throwable $exception) {
+    error_log('[waf] bootstrap failed (fail open): ' . $exception->getMessage());
+}

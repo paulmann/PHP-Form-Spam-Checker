@@ -7,6 +7,7 @@ namespace FormSpamChecker\Waf\Rules;
 use FormSpamChecker\Waf\AbstractRule;
 use FormSpamChecker\Waf\WafFinding;
 use FormSpamChecker\Waf\WafRequest;
+use Override;
 
 /**
  * Header injection and request-smuggling shapes.
@@ -16,8 +17,9 @@ use FormSpamChecker\Waf\WafRequest;
  *    log-injection payload;
  *  - an invalid header name;
  *  - a comma inside a header that must carry exactly one value (Host,
- *    Content-Length, Transfer-Encoding), the shape of a smuggling/poisoning
- *    attempt.
+ *    Content-Length), the shape of a smuggling/poisoning attempt.
+ *    Transfer-Encoding legitimately carries a comma-separated coding list
+ *    (`gzip, chunked`) and is not treated as single-valued.
  *
  * Header repetition itself cannot be detected from PHP: the SAPI folds
  * repeated header lines into one comma-separated `$_SERVER` value before user
@@ -32,18 +34,21 @@ final class HeaderInjectionRule extends AbstractRule
     protected const bool DEFAULT_HARD = true;
 
     /** @var list<string> headers that must never contain a comma-separated list */
-    private const array SINGLE_VALUED = ['host', 'content-length', 'transfer-encoding'];
+    private const array SINGLE_VALUED = ['host', 'content-length'];
 
+    #[Override]
     public function name(): string
     {
         return 'header_injection';
     }
 
+    #[Override]
     protected function defaultEnabled(): bool
     {
         return true;
     }
 
+    #[Override]
     protected function check(WafRequest $request): ?WafFinding
     {
         foreach ($request->headers as $name => $value) {
@@ -51,7 +56,7 @@ final class HeaderInjectionRule extends AbstractRule
                 continue;
             }
 
-            if ($name === '' || preg_match('/^[!#$%&\'*+\-.^_`|~0-9a-zA-Z]+$/', $name) !== 1) {
+            if ($name === '' || preg_match('/^[!#$%&\'*+\-.^_`|~0-9a-zA-Z]+\z/', $name) !== 1) {
                 return $this->finding(
                     'invalid HTTP header name',
                     'header',
@@ -73,7 +78,7 @@ final class HeaderInjectionRule extends AbstractRule
         foreach ($singleValued as $headerName) {
             $value = $request->header($headerName);
 
-            if ($value === '' || !str_contains($value, ',')) {
+            if ($value === '' || !str_contains($value, ',') || $this->isAllowlisted($headerName . ': ' . $value)) {
                 continue;
             }
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace FormSpamChecker\Bayes;
 
+use FormSpamChecker\Exception\StorageException;
 use InvalidArgumentException;
 use NoDiscard;
 use Throwable;
@@ -24,6 +25,7 @@ use Throwable;
  *
  * The probability is clamped to [0.01, 0.99]: one extreme document can never
  * claim absolute certainty. An untrained model (or empty text) returns 0.5.
+ * @psalm-api
  */
 final class Classifier
 {
@@ -43,6 +45,11 @@ final class Classifier
 
     private bool $loaded = false;
 
+    private bool $loadFailed = false;
+
+    /**
+     * @throws InvalidArgumentException
+     */
     public function __construct(
         private readonly ModelStorageInterface $storage,
         private readonly int $minDocuments = 20,
@@ -93,20 +100,11 @@ final class Classifier
             return;
         }
 
-        $counts = &$this->spamTokens;
-        if (!$isSpam) {
-            $counts = &$this->hamTokens;
-        }
-
-        foreach ($tokens as $token => $count) {
-            $counts[$token] = ($counts[$token] ?? 0) + $count;
-        }
-
-        unset($counts);
-
         if ($isSpam) {
+            $this->spamTokens = self::addTokens($this->spamTokens, $tokens);
             $this->spamDocuments++;
         } else {
+            $this->hamTokens = self::addTokens($this->hamTokens, $tokens);
             $this->hamDocuments++;
         }
     }
@@ -152,26 +150,11 @@ final class Classifier
             return;
         }
 
-        $counts = &$this->spamTokens;
-        if (!$isSpam) {
-            $counts = &$this->hamTokens;
-        }
-
-        foreach ($tokens as $token => $count) {
-            $remaining = ($counts[$token] ?? 0) - $count;
-
-            if ($remaining > 0) {
-                $counts[$token] = $remaining;
-            } else {
-                unset($counts[$token]);
-            }
-        }
-
-        unset($counts);
-
         if ($isSpam) {
+            $this->spamTokens = self::subtractTokens($this->spamTokens, $tokens);
             $this->spamDocuments = max(0, $this->spamDocuments - 1);
         } else {
+            $this->hamTokens = self::subtractTokens($this->hamTokens, $tokens);
             $this->hamDocuments = max(0, $this->hamDocuments - 1);
         }
     }
@@ -194,32 +177,33 @@ final class Classifier
             return 0.5;
         }
 
-        $spamTotal = array_sum($this->spamTokens);
-        $hamTotal = array_sum($this->hamTokens);
+        $spamTotal = (float) array_sum($this->spamTokens);
+        $hamTotal = (float) array_sum($this->hamTokens);
 
         $vocabulary = [];
-        foreach ($this->spamTokens as $token => $count) {
+        foreach (array_keys($this->spamTokens) as $token) {
             $vocabulary[$token] = true;
         }
-        foreach ($this->hamTokens as $token => $count) {
+        foreach (array_keys($this->hamTokens) as $token) {
             $vocabulary[$token] = true;
         }
 
         $vocabularySize = \count($vocabulary);
-        if ($spamTotal === 0 || $hamTotal === 0 || $vocabularySize === 0) {
+        if ($spamTotal === 0.0 || $hamTotal === 0.0 || $vocabularySize === 0) {
             return 0.5;
         }
 
-        $spamDenominator = $spamTotal + self::ALPHA * $vocabularySize;
-        $hamDenominator = $hamTotal + self::ALPHA * $vocabularySize;
+        $alphaVocabulary = self::ALPHA * (float) $vocabularySize;
+        $spamDenominator = $spamTotal + $alphaVocabulary;
+        $hamDenominator = $hamTotal + $alphaVocabulary;
 
-        $priorSpam = ($this->spamDocuments + 1) / ($this->spamDocuments + $this->hamDocuments + 2);
+        $priorSpam = (float) ($this->spamDocuments + 1) / (float) ($this->spamDocuments + $this->hamDocuments + 2);
         $logOdds = log($priorSpam / (1.0 - $priorSpam));
 
         foreach ($tokens as $token => $count) {
-            $pSpam = (($this->spamTokens[$token] ?? 0) + self::ALPHA) / $spamDenominator;
-            $pHam = (($this->hamTokens[$token] ?? 0) + self::ALPHA) / $hamDenominator;
-            $logOdds += $count * log($pSpam / $pHam);
+            $pSpam = ((float) ($this->spamTokens[$token] ?? 0) + self::ALPHA) / $spamDenominator;
+            $pHam = ((float) ($this->hamTokens[$token] ?? 0) + self::ALPHA) / $hamDenominator;
+            $logOdds += (float) $count * log($pSpam / $pHam);
         }
 
         if ($logOdds >= self::LOG_ODDS_LIMIT) {
@@ -236,8 +220,9 @@ final class Classifier
     }
 
     /**
-     * Whether the model has seen at least `$minDocuments` documents of both
-     * classes. Below that threshold the classifier abstains (`score()` = 0.5).
+     * Whether the model has seen at least `$minDocuments` documents in total
+     * and at least one document of each class. Below that threshold the
+     * classifier abstains (`score()` = 0.5).
      */
     public function isTrained(): bool
     {
@@ -270,6 +255,9 @@ final class Classifier
         return array_sum($this->spamTokens) + array_sum($this->hamTokens);
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
     public function vocabularySize(): int
     {
         $this->ensureLoaded();
@@ -279,6 +267,7 @@ final class Classifier
 
     /**
      * Snapshot of the current model (what would be persisted).
+     * @throws InvalidArgumentException
      */
     public function model(): Model
     {
@@ -293,6 +282,7 @@ final class Classifier
     }
 
     /**
+     * @throws InvalidArgumentException
      * @return array{
      *     spam_documents: int,
      *     ham_documents: int,
@@ -318,15 +308,29 @@ final class Classifier
 
     /**
      * Persist the current model.
+     *
+     * Refuses to overwrite the stored model when loading it failed: a
+     * transient read error must not wipe the accumulated training data.
+     *
+     * @throws InvalidArgumentException
+     * @throws StorageException
      */
     public function persist(): void
     {
         $this->ensureLoaded();
+
+        if ($this->loadFailed) {
+            throw new StorageException('Refusing to overwrite the persisted model: loading it failed.');
+        }
+
         $this->storage->save($this->model());
     }
 
     /**
      * Alias of `persist()`; the Lead's pipeline may call either name.
+     *
+     * @throws InvalidArgumentException
+     * @throws StorageException
      */
     public function save(): void
     {
@@ -337,13 +341,17 @@ final class Classifier
      * Load the persisted model (replacing in-memory state).
      *
      * A failing storage adapter is fail-open: the classifier simply starts
-     * untrained instead of breaking the submission pipeline.
+     * untrained instead of breaking the submission pipeline. The failure is
+     * remembered so `persist()` refuses to overwrite the stored model.
      */
     public function load(): void
     {
         try {
             $model = $this->storage->load();
-        } catch (Throwable) {
+            $this->loadFailed = false;
+        } catch (Throwable $exception) {
+            $this->loadFailed = true;
+            error_log('[bayes] failed to load the model: ' . $exception->getMessage());
             $model = null;
         }
 
@@ -353,11 +361,13 @@ final class Classifier
 
     /**
      * Forget everything: in-memory state and the persisted model.
+     * @throws InvalidArgumentException
      */
     public function reset(): void
     {
         $this->apply(Model::empty());
         $this->loaded = true;
+        $this->loadFailed = false;
         $this->storage->delete();
     }
 
@@ -374,5 +384,39 @@ final class Classifier
         $this->hamTokens = $model->hamTokens;
         $this->spamDocuments = $model->spamDocuments;
         $this->hamDocuments = $model->hamDocuments;
+    }
+
+    /**
+     * @param  array<string, int> $counts
+     * @param  array<string, int> $tokens
+     * @return array<string, int>
+     */
+    private static function addTokens(array $counts, array $tokens): array
+    {
+        foreach ($tokens as $token => $count) {
+            $counts[$token] = ($counts[$token] ?? 0) + $count;
+        }
+
+        return $counts;
+    }
+
+    /**
+     * @param  array<string, int> $counts
+     * @param  array<string, int> $tokens
+     * @return array<string, int>
+     */
+    private static function subtractTokens(array $counts, array $tokens): array
+    {
+        foreach ($tokens as $token => $count) {
+            $remaining = ($counts[$token] ?? 0) - $count;
+
+            if ($remaining > 0) {
+                $counts[$token] = $remaining;
+            } else {
+                unset($counts[$token]);
+            }
+        }
+
+        return $counts;
     }
 }

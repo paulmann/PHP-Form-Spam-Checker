@@ -37,6 +37,7 @@ use NoDiscard;
  *
  * The answer is not a secret (the client must compute it); the signature is
  * what prevents a bot from inventing a valid token for another form or time.
+ * @psalm-api
  */
 final readonly class JsChallenge
 {
@@ -52,22 +53,22 @@ final readonly class JsChallenge
     private string $field;
     private int $maxAge;
 
-    public function __construct(private Config $config)
+    public function __construct(Config $config)
     {
-        $secret = $this->config->string('behavioral.js_challenge.secret');
+        $secret = $config->string('behavioral.js_challenge.secret');
         if ($secret === '') {
             // A shared deployment secret is a reasonable default; the time trap
             // already requires it to be strong.
-            $secret = $this->config->string('time_trap.secret');
+            $secret = $config->string('time_trap.secret');
         } else {
             SecretStrength::warnOnce('behavioral.js_challenge.secret', $secret);
         }
 
         $this->secret = $secret;
 
-        $field = $this->config->string('behavioral.js_challenge.field', self::DEFAULT_FIELD);
+        $field = $config->string('behavioral.js_challenge.field', self::DEFAULT_FIELD);
         $this->field = $field !== '' ? $field : self::DEFAULT_FIELD;
-        $this->maxAge = max(1, $this->config->int('behavioral.js_challenge.max_age', self::DEFAULT_MAX_AGE));
+        $this->maxAge = max(1, $config->int('behavioral.js_challenge.max_age', self::DEFAULT_MAX_AGE));
     }
 
     /**
@@ -109,6 +110,7 @@ final readonly class JsChallenge
     /**
      * Issue a signed challenge token for one form.
      *
+     * @throws \FormSpamChecker\Exception\InvalidConfigException
      * @return array{token: string, challenge: int}
      */
     #[NoDiscard]
@@ -283,29 +285,49 @@ final readonly class JsChallenge
             return null;
         }
 
-        if (!\is_array($data) || !\in_array($data['v'] ?? null, [self::LEGACY_TOKEN_VERSION, self::TOKEN_VERSION], true)) {
+        if (!\is_array($data)) {
             return null;
         }
 
-        if (!\is_string($data['f'] ?? null) || !\is_int($data['t'] ?? null) || !\is_int($data['c'] ?? null)) {
+        /** @var mixed $versionValue */
+        $versionValue = $data['v'] ?? null;
+        /** @var mixed $form */
+        $form = $data['f'] ?? null;
+        /** @var mixed $timestamp */
+        $timestamp = $data['t'] ?? null;
+        /** @var mixed $challenge */
+        $challenge = $data['c'] ?? null;
+        /** @var mixed $nonceValue */
+        $nonceValue = $data['n'] ?? null;
+
+        if (
+            !\is_int($versionValue)
+            || !\in_array($versionValue, [self::LEGACY_TOKEN_VERSION, self::TOKEN_VERSION], true)
+        ) {
             return null;
         }
 
-        $version = $data['v'];
+        if (!\is_string($form) || !\is_int($timestamp) || !\is_int($challenge)) {
+            return null;
+        }
 
-        if ($version === self::TOKEN_VERSION) {
-            $nonce = $data['n'] ?? null;
-
-            if (!\is_string($nonce) || preg_match('/^[0-9a-f]{16}$/', $nonce) !== 1) {
+        if ($versionValue === self::TOKEN_VERSION) {
+            if (!\is_string($nonceValue) || preg_match('/^[0-9a-f]{16}$/', $nonceValue) !== 1) {
                 return null;
             }
         }
 
-        if (!hash_equals($formId, $data['f'])) {
+        if (!hash_equals($formId, $form)) {
             return null;
         }
 
-        return ['v' => $version, 'f' => $data['f'], 't' => $data['t'], 'c' => $data['c'], 'n' => \is_string($data['n'] ?? null) ? $data['n'] : ''];
+        return [
+            'v' => $versionValue,
+            'f' => $form,
+            't' => $timestamp,
+            'c' => $challenge,
+            'n' => \is_string($nonceValue) ? $nonceValue : '',
+        ];
     }
 
     private function sign(string $encodedPayload): string

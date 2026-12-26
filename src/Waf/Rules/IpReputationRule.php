@@ -11,6 +11,8 @@ use FormSpamChecker\Data\RequestData;
 use FormSpamChecker\Waf\AbstractRule;
 use FormSpamChecker\Waf\WafFinding;
 use FormSpamChecker\Waf\WafRequest;
+use InvalidArgumentException;
+use Override;
 
 /**
  * Optional IP-reputation signal for the WAF.
@@ -38,16 +40,22 @@ final class IpReputationRule extends AbstractRule
         parent::__construct($config);
     }
 
+    #[Override]
     public function name(): string
     {
         return 'ip_reputation';
     }
 
+    #[Override]
     protected function defaultEnabled(): bool
     {
         return false;
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
+    #[Override]
     protected function check(WafRequest $request): ?WafFinding
     {
         $check = $this->check;
@@ -74,7 +82,7 @@ final class IpReputationRule extends AbstractRule
 
         $threshold = max(0, min(100, $this->intOption('threshold', 90)));
         $score = max(1, min(100, $outcome->score));
-        $hard = $outcome->status === CheckStatus::SPAM && $score >= $threshold;
+        $hard = $outcome->status === CheckStatus::SPAM && $score >= $threshold && $this->hard();
 
         return $this->finding(
             $outcome->status === CheckStatus::SPAM
@@ -111,6 +119,7 @@ final class IpReputationRule extends AbstractRule
 
     private function intOption(string $key, int $default): int
     {
+        /** @var mixed $value */
         $value = $this->option($key, $default);
 
         return is_numeric($value) ? (int) $value : $default;

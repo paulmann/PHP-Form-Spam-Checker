@@ -13,6 +13,7 @@ use InvalidArgumentException;
  * answered with 403 or only written to the log is the guard's decision (see
  * `WafGuard`). That keeps the WAF usable from a library and from a synchronous
  * auto-prepend alike.
+ * @psalm-api
  */
 final readonly class WafVerdict
 {
@@ -24,7 +25,8 @@ final readonly class WafVerdict
     public const array STATUSES = [self::STATUS_CLEAN, self::STATUS_SUSPICIOUS, self::STATUS_BLOCKED];
 
     /**
-     * @param list<WafFinding> $findings
+     * @param  list<WafFinding>         $findings
+     * @throws InvalidArgumentException
      */
     public function __construct(
         public bool $blocked,
@@ -39,8 +41,18 @@ final readonly class WafVerdict
         if (!\in_array($status, self::STATUSES, true)) {
             throw new InvalidArgumentException(\sprintf('Unknown WAF verdict status "%s".', $status));
         }
+
+        if ($blocked !== ($status === self::STATUS_BLOCKED)) {
+            throw new InvalidArgumentException(\sprintf(
+                'WAF verdict blocked flag must match status "%s".',
+                $status,
+            ));
+        }
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
     public static function clean(): self
     {
         return new self(false, 0, [], self::STATUS_CLEAN);

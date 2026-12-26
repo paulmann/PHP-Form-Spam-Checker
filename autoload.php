@@ -10,14 +10,6 @@ declare(strict_types=1);
  * PSR-4 mapping is identical to composer.json.
  */
 
-$vendor = __DIR__ . '/vendor/autoload.php';
-
-if (is_file($vendor)) {
-    require $vendor;
-
-    return;
-}
-
 spl_autoload_register(static function (string $class): void {
     $prefix = 'FormSpamChecker\\';
 
@@ -26,9 +18,21 @@ spl_autoload_register(static function (string $class): void {
     }
 
     $relative = substr($class, strlen($prefix));
+
+    // Only valid PSR-4 class names may reach the filesystem.
+    if (preg_match('/^[A-Za-z_][A-Za-z0-9_]*(?:\\\\[A-Za-z_][A-Za-z0-9_]*)*$/', $relative) !== 1) {
+        return;
+    }
+
     $file = __DIR__ . '/src/' . str_replace('\\', '/', $relative) . '.php';
 
     if (is_file($file)) {
         require $file;
     }
 });
+
+$vendor = __DIR__ . '/vendor/autoload.php';
+
+if (is_file($vendor)) {
+    require $vendor;
+}

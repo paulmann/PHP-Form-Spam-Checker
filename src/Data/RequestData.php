@@ -15,9 +15,13 @@ use NoDiscard;
  * Everything here is untrusted input. The object never mutates: `withFields()`
  * and `withFormId()` return new instances and are marked `#[\NoDiscard]` so a
  * forgotten assignment is reported by PHP instead of silently losing the change.
+ * @psalm-api
  */
 final readonly class RequestData
 {
+    /** @var array<string, mixed> */
+    public readonly array $fields;
+
     /**
      * @param array<string, mixed>  $fields
      * @param array<string, string> $headers lower-case header names
@@ -25,7 +29,7 @@ final readonly class RequestData
      * @param array<string, mixed>  $query
      */
     public function __construct(
-        public array $fields = [],
+        array $fields = [],
         public string $ip = '',
         public array $headers = [],
         public array $cookies = [],
@@ -36,7 +40,25 @@ final readonly class RequestData
         public ?int $now = null,
         public string $formId = 'default',
         public bool $oversized = false,
-    ) {}
+    ) {
+        $this->fields = self::scrubFieldNames($fields);
+    }
+
+    /**
+     * @param  array<mixed>         $fields
+     * @return array<string, mixed>
+     */
+    private static function scrubFieldNames(array $fields): array
+    {
+        $clean = [];
+
+        /** @var mixed $value */
+        foreach ($fields as $name => $value) {
+            $clean = array_merge($clean, [TextNormalizer::scrubUtf8((string) $name) => $value]);
+        }
+
+        return $clean;
+    }
 
     public function hasField(string $name): bool
     {
@@ -65,6 +87,7 @@ final readonly class RequestData
      */
     public function hasArrayFields(): bool
     {
+        /** @var mixed $value */
         foreach ($this->fields as $value) {
             if (self::containsArray($value, 0)) {
                 return true;
@@ -84,6 +107,7 @@ final readonly class RequestData
         $result = [];
         $totalBytes = 0;
 
+        /** @var mixed $value */
         foreach ($this->fields as $name => $value) {
             if (isset($flip[$name])) {
                 continue;
@@ -144,6 +168,7 @@ final readonly class RequestData
 
         $parts = [];
 
+        /** @var mixed $item */
         foreach ($value as $item) {
             $part = trim($this->flattenValue($item, $depth + 1));
 
@@ -166,6 +191,7 @@ final readonly class RequestData
         }
 
         if (\is_array($value)) {
+            /** @var mixed $item */
             foreach ($value as $item) {
                 if (self::containsArray($item, $depth + 1)) {
                     return true;
@@ -234,7 +260,7 @@ final readonly class RequestData
     {
         $sample = [];
         foreach ($this->content($exclude) as $name => $value) {
-            $single = preg_replace('/\s+/u', ' ', $value) ?? $value;
+            $single = preg_replace('/(*UCP)\s+/u', ' ', $value) ?? $value;
             $sample[$name] = mb_substr($single, 0, $limit);
         }
 
@@ -327,30 +353,36 @@ final readonly class RequestData
         if (isset($server['QUERY_STRING']) && \is_string($server['QUERY_STRING']) && $server['QUERY_STRING'] !== '') {
             $parsedQuery = [];
             parse_str($server['QUERY_STRING'], $parsedQuery);
-            foreach ($parsedQuery as $queryKey => $queryValue) {
+            foreach (array_keys($parsedQuery) as $queryKey) {
                 if (\is_string($queryKey)) {
-                    $query[$queryKey] = $queryValue;
+                    $query = array_replace($query, [$queryKey => $parsedQuery[$queryKey]]);
                 }
             }
         }
 
         $cookies = [];
-        foreach ($_COOKIE as $cookieName => $cookieValue) {
+        /** @var array<array-key, mixed> $rawCookies */
+        $rawCookies = $_COOKIE;
+        /** @var mixed $cookieValue */
+        foreach ($rawCookies as $cookieName => $cookieValue) {
             if (\is_string($cookieName) && \is_string($cookieValue)) {
                 $cookies[$cookieName] = $cookieValue;
             }
         }
 
+        /** @var mixed $method */
         $method = $server['REQUEST_METHOD'] ?? 'POST';
         if (!\is_string($method) || $method === '') {
             $method = 'POST';
         }
 
+        /** @var mixed $uri */
         $uri = $server['REQUEST_URI'] ?? '';
         if (!\is_string($uri)) {
             $uri = '';
         }
 
+        /** @var mixed $contentLength */
         $contentLength = $server['CONTENT_LENGTH'] ?? null;
         $length = \is_int($contentLength)
             ? $contentLength

@@ -26,12 +26,17 @@ declare(strict_types=1);
  *
  * Run:  php examples/waf.php
  *       php examples/waf.php "/api/lead?q=1%27+OR+1%3D1"
+ *
+ * Exit code 2 reflects the verdict only; in production the guard applies
+ * `waf.mode` (monitor lets the request through). The result also includes
+ * the configured mode for clarity.
  */
 
 use FormSpamChecker\Config;
 use FormSpamChecker\Log\ErrorLogLogger;
 use FormSpamChecker\Waf\Waf;
 use FormSpamChecker\Waf\WafRequest;
+use JsonException;
 
 require dirname(__DIR__) . '/autoload.php';
 
@@ -63,7 +68,12 @@ $config = Config::fromArray([
 // ---------------------------------------------------------------------------
 // 2. A request snapshot. In a real site use WafRequest::fromGlobals().
 // ---------------------------------------------------------------------------
-$uri = $argv[1] ?? '/feedback.php';
+$uri = is_string($argv[1] ?? null) ? $argv[1] : '/feedback.php';
+$query = [];
+$rawQuery = parse_url($uri, PHP_URL_QUERY);
+if (is_string($rawQuery) && $rawQuery !== '') {
+    parse_str($rawQuery, $query);
+}
 
 $request = new WafRequest(
     method: 'POST',
@@ -77,7 +87,7 @@ $request = new WafRequest(
         'user-agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
     ],
     cookies: [],
-    query: [],
+    query: $query,
     fields: ['message' => 'Нужен отчёт по поверке прибора.'],
     now: time(),
     formId: 'contact',
@@ -92,6 +102,7 @@ $verdict = $waf->inspect($request);
 
 $result = [
     'uri' => $uri,
+    'mode' => $config->string('waf.mode', 'monitor'),
     'blocked' => $verdict->isBlocked(),
     'status' => $verdict->status,
     'score' => $verdict->score,
@@ -102,6 +113,14 @@ $result = [
     ),
 ];
 
-echo json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT), PHP_EOL;
+try {
+    echo json_encode(
+        $result,
+        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR,
+    ), PHP_EOL;
+} catch (JsonException $exception) {
+    fwrite(STDERR, 'Cannot encode the result: ' . $exception->getMessage() . PHP_EOL);
+    exit(1);
+}
 
 exit($verdict->isBlocked() ? 2 : 0);

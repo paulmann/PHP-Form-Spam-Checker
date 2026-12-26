@@ -22,6 +22,7 @@ use JsonException;
  *
  * Unknown keys are preserved: the library ignores what it does not understand,
  * which keeps configuration forward-compatible across upgrades.
+ * @psalm-api
  */
 final class Config
 {
@@ -46,6 +47,7 @@ final class Config
 
     /**
      * Load configuration from a PHP file that returns an array or from JSON.
+     * @throws \FormSpamChecker\Exception\InvalidConfigException
      */
     public static function fromFile(string $path): self
     {
@@ -56,7 +58,7 @@ final class Config
         $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
 
         if ($extension === 'php') {
-            /** @psalm-suppress UnresolvableInclude */
+            /** @var mixed $data */
             $data = require $path;
         } else {
             $raw = file_get_contents($path);
@@ -65,6 +67,7 @@ final class Config
             }
 
             try {
+                /** @var mixed $data */
                 $data = json_decode($raw, true, 64, JSON_THROW_ON_ERROR);
             } catch (JsonException $exception) {
                 throw new InvalidConfigException(
@@ -77,6 +80,21 @@ final class Config
 
         if (!\is_array($data)) {
             throw new InvalidConfigException(\sprintf('Configuration file must return an array: %s', $path));
+        }
+
+        // Top-level WAF overrides of a shared-guard site configuration
+        // (waf_mode, waf_skip, waf_match, waf_response) take precedence over
+        // `config.waf.*` in integrations/waf.php; mirror them into the
+        // configuration so every entry point applies the same values.
+        /** @var array<string, mixed> $wafOverrides */
+        $wafOverrides = [];
+        foreach (['waf_mode' => 'mode', 'waf_response' => 'response', 'waf_skip' => 'skip', 'waf_match' => 'match'] as $topKey => $wafKey) {
+            if (\array_key_exists($topKey, $data)) {
+                /** @var mixed $topValue */
+                $topValue = $data[$topKey];
+                $wafOverrides = array_merge($wafOverrides, [$wafKey => $topValue]);
+                unset($data[$topKey]);
+            }
         }
 
         // A shared-guard site configuration wraps the pipeline configuration in
@@ -98,6 +116,11 @@ final class Config
             $data = $data['config'];
         }
 
+        if ($wafOverrides !== []) {
+            $waf = isset($data['waf']) && \is_array($data['waf']) ? $data['waf'] : [];
+            $data['waf'] = array_merge($waf, $wafOverrides);
+        }
+
         return new self(self::stringKeyed($data));
     }
 
@@ -109,6 +132,7 @@ final class Config
             if (!\is_array($node) || !\array_key_exists($segment, $node)) {
                 return $default;
             }
+            /** @var mixed $node */
             $node = $node[$segment];
         }
 
@@ -117,6 +141,7 @@ final class Config
 
     public function bool(string $path, bool $default = false): bool
     {
+        /** @var mixed $value */
         $value = $this->get($path, $default);
 
         if (\is_bool($value)) {
@@ -124,7 +149,9 @@ final class Config
         }
 
         if (\is_int($value) || \is_string($value)) {
-            return filter_var($value, FILTER_VALIDATE_BOOL) === true;
+            $parsed = filter_var($value, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE);
+
+            return $parsed ?? $default;
         }
 
         return $default;
@@ -132,6 +159,7 @@ final class Config
 
     public function int(string $path, int $default = 0): int
     {
+        /** @var mixed $value */
         $value = $this->get($path, $default);
 
         if (\is_int($value)) {
@@ -151,6 +179,7 @@ final class Config
 
     public function float(string $path, float $default = 0.0): float
     {
+        /** @var mixed $value */
         $value = $this->get($path, $default);
 
         if (\is_float($value) || \is_int($value)) {
@@ -166,6 +195,7 @@ final class Config
 
     public function string(string $path, string $default = ''): string
     {
+        /** @var mixed $value */
         $value = $this->get($path, $default);
 
         return \is_scalar($value) ? (string) $value : $default;
@@ -177,6 +207,7 @@ final class Config
      */
     public function array(string $path, array $default = []): array
     {
+        /** @var mixed $value */
         $value = $this->get($path, $default);
 
         return \is_array($value) ? $value : $default;
@@ -187,7 +218,10 @@ final class Config
      */
     public function form(string $formId): self
     {
-        $override = $this->get('forms.' . $formId, []);
+        /** @var mixed $forms */
+        $forms = $this->values['forms'] ?? [];
+        /** @var mixed $override */
+        $override = \is_array($forms) && \array_key_exists($formId, $forms) ? $forms[$formId] : [];
 
         if (!\is_array($override)) {
             return $this;
@@ -205,10 +239,12 @@ final class Config
      */
     private static function stringKeyed(array $values): array
     {
+        /** @var array<string, mixed> $typed */
         $typed = [];
+        /** @var mixed $value */
         foreach ($values as $key => $value) {
             if (\is_string($key)) {
-                $typed[$key] = $value;
+                $typed = array_merge($typed, [$key => $value]);
             }
         }
 
@@ -228,6 +264,7 @@ final class Config
      *
      * A missing secret is a configuration error, not a silent no-op: an
      * unsigned token would be trivially forgeable.
+     * @throws \FormSpamChecker\Exception\InvalidConfigException
      */
     public function secret(): string
     {
@@ -311,6 +348,7 @@ final class Config
             'devices', 'users', 'term', 'model', 'serial', 'verification', 'verificationUntil'];
 
         $fields = [];
+        /** @var mixed $field */
         foreach ([...$default, ...$configured] as $field) {
             if (\is_string($field) && $field !== '') {
                 $fields[] = $field;
@@ -678,6 +716,7 @@ final class Config
      */
     private static function deepMerge(array $base, array $override): array
     {
+        /** @var mixed $value */
         foreach ($override as $key => $value) {
             if (
                 \is_array($value)
@@ -690,7 +729,16 @@ final class Config
                 continue;
             }
 
-            $base[$key] = $value;
+            if (
+                $value === []
+                && isset($base[$key])
+                && \is_array($base[$key])
+                && !array_is_list($base[$key])
+            ) {
+                continue;
+            }
+
+            $base = array_merge($base, [$key => $value]);
         }
 
         return $base;

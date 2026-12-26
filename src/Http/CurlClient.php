@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace FormSpamChecker\Http;
 
+use CurlHandle;
+use Override;
+
 /**
  * cURL-based HTTP client, the default transport.
  *
@@ -14,6 +17,10 @@ final readonly class CurlClient implements HttpClientInterface
 {
     public function __construct() {}
 
+    /**
+     * @throws \FormSpamChecker\Http\HttpClientException
+     */
+    #[Override]
     public function send(HttpRequest $request): HttpResponse
     {
         if (!\function_exists('curl_init')) {
@@ -31,7 +38,7 @@ final readonly class CurlClient implements HttpClientInterface
             $headerLines[] = $name . ': ' . $value;
         }
 
-        $timeoutMs = max(1, (int) ($request->timeout * 1000));
+        $timeoutMs = max(1, (int) ($request->timeout * 1000.0));
 
         $url = $request->url;
         if ($url === '') {
@@ -40,17 +47,19 @@ final readonly class CurlClient implements HttpClientInterface
 
         $method = $request->method === '' ? 'GET' : $request->method;
 
-        curl_setopt_array($handle, [
+        if (!curl_setopt_array($handle, [
             CURLOPT_URL => $url,
+            CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_CUSTOMREQUEST => $method,
             CURLOPT_HTTPHEADER => $headerLines,
             CURLOPT_TIMEOUT_MS => $timeoutMs,
             CURLOPT_CONNECTTIMEOUT_MS => $timeoutMs,
+            CURLOPT_NOSIGNAL => true,
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_HEADERFUNCTION => static function ($curl, string $line) use (&$responseHeaders): int {
+            CURLOPT_HEADERFUNCTION => static function (CurlHandle $curl, string $line) use (&$responseHeaders): int {
                 $parts = explode(':', $line, 2);
                 if (\count($parts) === 2) {
                     $responseHeaders[strtolower(trim($parts[0]))] = trim($parts[1]);
@@ -58,13 +67,16 @@ final readonly class CurlClient implements HttpClientInterface
 
                 return \strlen($line);
             },
-        ]);
+        ])) {
+            throw new HttpClientException('Failed to configure cURL options.');
+        }
 
         if ($request->body !== '') {
             curl_setopt($handle, CURLOPT_POSTFIELDS, $request->body);
         }
 
         $body = curl_exec($handle);
+        /** @var int $status */
         $status = curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
         $error = curl_error($handle);
 

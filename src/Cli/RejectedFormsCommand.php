@@ -39,6 +39,7 @@ use Throwable;
  *
  * Exit codes: 0 success; 1 record or operation refused (unknown id, different
  * host, ignored record); 2 usage error; 3 storage or transport error.
+ * @psalm-api
  */
 final class RejectedFormsCommand
 {
@@ -120,18 +121,19 @@ final class RejectedFormsCommand
                 'purge' => $this->purgeCommand($options),
             };
         } catch (InvalidArgumentException $exception) {
-            ($this->err)('rejected-forms: ' . $exception->getMessage() . PHP_EOL . PHP_EOL . self::usage());
+            ($this->err)(TerminalSanitizer::sanitize('rejected-forms: ' . $exception->getMessage()) . PHP_EOL . PHP_EOL . self::usage());
 
             return self::EXIT_USAGE;
         } catch (Throwable $exception) {
-            ($this->err)('rejected-forms: ' . $exception->getMessage() . PHP_EOL);
+            ($this->err)(TerminalSanitizer::sanitize('rejected-forms: ' . $exception->getMessage()) . PHP_EOL);
 
             return self::EXIT_ERROR;
         }
     }
 
     /**
-     * @param array<string, string|bool> $options
+     * @param  array<string, string|bool> $options
+     * @throws InvalidArgumentException
      */
     private function listCommand(array $options): int
     {
@@ -198,7 +200,8 @@ final class RejectedFormsCommand
     }
 
     /**
-     * @param array<string, string|bool> $options
+     * @param  array<string, string|bool> $options
+     * @throws InvalidArgumentException
      */
     private function showCommand(string $id, array $options): int
     {
@@ -230,7 +233,8 @@ final class RejectedFormsCommand
     }
 
     /**
-     * @param array<string, string|bool> $options
+     * @param  array<string, string|bool> $options
+     * @throws InvalidArgumentException
      */
     private function replayCommand(string $id, array $options): int
     {
@@ -297,13 +301,22 @@ final class RejectedFormsCommand
 
         if ($httpStatus === 0) {
             ($this->err)(
-                'rejected-forms: replay failed: ' . $result['error'] . PHP_EOL,
+                TerminalSanitizer::sanitize('rejected-forms: replay failed: ' . $result['error']) . PHP_EOL,
             );
 
             return self::EXIT_ERROR;
         }
 
-        $store->markReplayed($id, $request->url, $httpStatus);
+        if ($result['ok'] !== true) {
+            return $this->refuse(\sprintf(
+                'Replay reached the target but got HTTP %d; the record was not marked as replayed.',
+                $httpStatus,
+            ));
+        }
+
+        if (!$store->markReplayed($id, $request->url, $httpStatus)) {
+            return $this->refuse('Could not update record "' . $id . '".');
+        }
 
         if (($options['json'] ?? false) === true) {
             $this->emitJson([
@@ -318,10 +331,9 @@ final class RejectedFormsCommand
         }
 
         $this->emit(\sprintf(
-            'Replayed %s -> HTTP %d%s' . PHP_EOL . 'Original rejection: %s' . PHP_EOL . 'Response body: %s' . PHP_EOL,
+            'Replayed %s -> HTTP %d' . PHP_EOL . 'Original rejection: %s' . PHP_EOL . 'Response body: %s' . PHP_EOL,
             $id,
             $httpStatus,
-            $result['ok'] === true ? '' : ' (non-2xx/3xx)',
             implode('; ', $reasons),
             $result['body'],
         ));
@@ -330,7 +342,8 @@ final class RejectedFormsCommand
     }
 
     /**
-     * @param array<string, string|bool> $options
+     * @param  array<string, string|bool> $options
+     * @throws InvalidArgumentException
      */
     private function ignoreCommand(string $id, array $options): int
     {
@@ -460,8 +473,8 @@ final class RejectedFormsCommand
         $owner = $ownerRaw !== '' ? FileOwner::parse($ownerRaw) : null;
 
         $config = $configPath !== '' ? Config::fromFile($configPath) : new Config();
-        $explicit = rtrim($config->string('rejected.path'), '/\\');
         $root = rtrim($this->optionString($options, 'path'), '/\\');
+        $explicit = $root === '' ? rtrim($config->string('rejected.path'), '/\\') : '';
 
         if ($root === '') {
             if ($explicit !== '') {
@@ -620,14 +633,30 @@ final class RejectedFormsCommand
      */
     private function formatRecord(array $view, bool $reveal): string
     {
-        $client = \is_array($view['client'] ?? null) ? self::stringKeyed($view['client']) : [];
-        $request = \is_array($view['request'] ?? null) ? self::stringKeyed($view['request']) : [];
-        $payload = \is_array($view['payload'] ?? null) ? self::stringKeyed($view['payload']) : [];
-        $verdict = \is_array($view['verdict'] ?? null) ? self::stringKeyed($view['verdict']) : [];
-        $personal = \is_array($view['personal_data'] ?? null) ? self::stringKeyed($view['personal_data']) : [];
+        /** @var mixed $clientValue */
+        $clientValue = $view['client'] ?? null;
+        $client = \is_array($clientValue) ? self::stringKeyed($clientValue) : [];
+        /** @var mixed $requestValue */
+        $requestValue = $view['request'] ?? null;
+        $request = \is_array($requestValue) ? self::stringKeyed($requestValue) : [];
+        /** @var mixed $payloadValue */
+        $payloadValue = $view['payload'] ?? null;
+        $payload = \is_array($payloadValue) ? self::stringKeyed($payloadValue) : [];
+        /** @var mixed $verdictValue */
+        $verdictValue = $view['verdict'] ?? null;
+        $verdict = \is_array($verdictValue) ? self::stringKeyed($verdictValue) : [];
+        /** @var mixed $fieldsValue */
+        $fieldsValue = $payload['fields'] ?? null;
+        $fields = \is_array($fieldsValue) ? self::stringKeyed($fieldsValue) : [];
+        /** @var mixed $personalValue */
+        $personalValue = $view['personal_data'] ?? null;
+        $personal = \is_array($personalValue)
+            ? self::stringKeyed($personalValue)
+            : RejectedStore::identifyPersonalData($fields);
         $reasons = RejectedStore::reasons($view);
-        $fields = \is_array($payload['fields'] ?? null) ? self::stringKeyed($payload['fields']) : [];
-        $files = \is_array($payload['files'] ?? null) ? array_values($payload['files']) : [];
+        /** @var mixed $filesValue */
+        $filesValue = $payload['files'] ?? null;
+        $files = \is_array($filesValue) ? array_values($filesValue) : [];
 
         $lines = [
             'ID:            ' . self::text($view['id'] ?? null),
@@ -648,6 +677,7 @@ final class RejectedFormsCommand
             'Fields (' . \count($fields) . '):',
         ];
 
+        /** @var mixed $value */
         foreach ($fields as $name => $value) {
             $lines[] = '  ' . $name . ' = ' . $this->formatValue($value);
         }
@@ -708,7 +738,9 @@ final class RejectedFormsCommand
      */
     private function formatPreview(array $preview, array $reasons): string
     {
-        $headers = \is_array($preview['headers'] ?? null) ? $preview['headers'] : [];
+        /** @var mixed $headersValue */
+        $headersValue = $preview['headers'] ?? null;
+        $headers = \is_array($headersValue) ? $headersValue : [];
         $lines = [
             'Dry run: nothing was sent. Add --confirm to send this request.',
             'Original rejection: ' . ($reasons === [] ? '-' : implode('; ', $reasons)),
@@ -721,12 +753,15 @@ final class RejectedFormsCommand
             'Headers:',
         ];
 
-        foreach ($headers as $name => $value) {
-            $lines[] = '  ' . $name . ': ' . self::text($value);
+        foreach (array_keys($headers) as $name) {
+            $lines[] = '  ' . $name . ': ' . self::text($headers[$name]);
         }
 
-        $warnings = \is_array($preview['warnings'] ?? null) ? $preview['warnings'] : [];
+        /** @var mixed $warningsValue */
+        $warningsValue = $preview['warnings'] ?? null;
+        $warnings = \is_array($warningsValue) ? $warningsValue : [];
 
+        /** @var mixed $warning */
         foreach ($warnings as $warning) {
             if (\is_string($warning)) {
                 $lines[] = 'Warning: ' . $warning;
@@ -760,9 +795,10 @@ final class RejectedFormsCommand
     {
         $typed = [];
 
+        /** @var mixed $value */
         foreach ($values as $key => $value) {
             if (\is_string($key)) {
-                $typed[$key] = $value;
+                $typed = array_replace($typed, [$key => $value]);
             }
         }
 
@@ -771,6 +807,7 @@ final class RejectedFormsCommand
 
     /**
      * @param  list<string>                                                            $args
+     * @throws InvalidArgumentException
      * @return array{command: string, id: string, options: array<string, string|bool>}
      */
     private function parse(array $args): array
@@ -835,7 +872,8 @@ final class RejectedFormsCommand
     }
 
     /**
-     * @param array<string, string|bool> $options
+     * @param  array<string, string|bool> $options
+     * @throws InvalidArgumentException
      */
     private function parseLimit(array $options, int $default): int
     {
@@ -852,6 +890,9 @@ final class RejectedFormsCommand
         return (int) $raw;
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
     private function parseSince(string $raw): int
     {
         if (ctype_digit($raw)) {
@@ -867,6 +908,9 @@ final class RejectedFormsCommand
         return $timestamp;
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
     private function parseDays(string $raw): int
     {
         if (!ctype_digit($raw)) {
@@ -878,7 +922,7 @@ final class RejectedFormsCommand
 
     private function refuse(string $message): int
     {
-        ($this->err)('rejected-forms: ' . $message . PHP_EOL);
+        ($this->err)(TerminalSanitizer::sanitize('rejected-forms: ' . $message) . PHP_EOL);
 
         return self::EXIT_REFUSED;
     }
@@ -904,7 +948,11 @@ final class RejectedFormsCommand
         $site = preg_replace('#^www\.#', '', $site) ?? $site;
         $slug = preg_replace('/[^a-z0-9._-]+/', '_', $site);
 
-        return $slug !== null && $slug !== '' ? $slug : 'default';
+        if ($slug === null || $slug === '' || trim($slug, '.') === '') {
+            return 'default';
+        }
+
+        return $slug;
     }
 
     public static function usage(): string

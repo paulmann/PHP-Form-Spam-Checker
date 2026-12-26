@@ -10,6 +10,7 @@ namespace FormSpamChecker\Support;
  * The value object carries everything a check or a log line needs: the result
  * vocabulary value, how many DNS-querying terms were consumed (RFC 7208 §4.6.4
  * limits them to 10), the raw record that was used and a human-readable reason.
+ * @psalm-api
  */
 final readonly class SpfEvaluation
 {

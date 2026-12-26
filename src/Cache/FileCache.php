@@ -6,6 +6,7 @@ namespace FormSpamChecker\Cache;
 
 use FormSpamChecker\Exception\StorageException;
 use JsonException;
+use Override;
 
 /**
  * File-backed cache for hosts without Redis/APCu.
@@ -17,6 +18,9 @@ final readonly class FileCache implements CacheInterface
 {
     private string $directory;
 
+    /**
+     * @throws \FormSpamChecker\Exception\StorageException
+     */
     public function __construct(string $directory, private int $gcPercent = 2)
     {
         $this->directory = rtrim($directory, '/\\');
@@ -43,6 +47,7 @@ final readonly class FileCache implements CacheInterface
         }
     }
 
+    #[Override]
     public function get(string $key): mixed
     {
         $path = $this->path($key);
@@ -77,6 +82,10 @@ final readonly class FileCache implements CacheInterface
         return $entry['value'] ?? null;
     }
 
+    /**
+     * @throws \FormSpamChecker\Exception\StorageException
+     */
+    #[Override]
     public function set(string $key, mixed $value, int $ttl = 0): void
     {
         $payload = json_encode([
@@ -145,11 +154,13 @@ final readonly class FileCache implements CacheInterface
         }
     }
 
+    #[Override]
     public function has(string $key): bool
     {
         return $this->get($key) !== null;
     }
 
+    #[Override]
     public function delete(string $key): void
     {
         @unlink($this->path($key));

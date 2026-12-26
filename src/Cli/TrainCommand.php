@@ -22,6 +22,7 @@ use Throwable;
  * Training files contain one document per line (blank lines and lines starting
  * with "#" are skipped). The model is persisted through the configured cache
  * (bayes.storage_path is used as the cache key namespace).
+ * @psalm-api
  */
 final class TrainCommand
 {
@@ -74,14 +75,15 @@ final class TrainCommand
 
             $classifier = SpamChecker::createBayesClassifier($config);
 
+            // Validate and load the training inputs before a reset can delete
+            // the existing model: a typo in a file path must not wipe it.
+            $ham = $this->documents($options, 'ham');
+            $spam = $this->documents($options, 'spam');
+            $hasTrainingData = $ham !== [] || $spam !== [];
+
             if (($options['reset'] ?? false) === true) {
                 $classifier->reset();
                 $this->emit(['reset' => true]);
-
-                $hasTrainingData = isset($options['ham'])
-                    || isset($options['spam'])
-                    || isset($options['text-ham'])
-                    || isset($options['text-spam']);
 
                 if (!$hasTrainingData) {
                     return self::EXIT_OK;
@@ -94,10 +96,7 @@ final class TrainCommand
                 return self::EXIT_OK;
             }
 
-            $ham = $this->documents($options, 'ham');
-            $spam = $this->documents($options, 'spam');
-
-            if ($ham === [] && $spam === []) {
+            if (!$hasTrainingData) {
                 throw new InvalidArgumentException('Nothing to train: pass --ham=, --spam=, --text-ham= or --text-spam=.');
             }
 
@@ -204,6 +203,10 @@ final class TrainCommand
 
             if (!\in_array($name, ['config', 'ham', 'spam', 'text-ham', 'text-spam'], true)) {
                 throw new InvalidArgumentException(\sprintf('Unknown option "--%s".', $name));
+            }
+
+            if (isset($options[$name])) {
+                throw new InvalidArgumentException(\sprintf('Option "--%s" given more than once.', $name));
             }
 
             $options[$name] = $value;

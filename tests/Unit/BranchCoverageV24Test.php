@@ -66,7 +66,7 @@ final class BranchCoverageV24Test extends TempDirTestCase
         return [$code, $out, $err];
     }
 
-    public function testLanguageCheckSkipsNonStringFieldValues(): void
+    public function testLanguageCheckInspectsArrayFieldValues(): void
     {
         $config = new Config([
             'language' => [
@@ -83,8 +83,11 @@ final class BranchCoverageV24Test extends TempDirTestCase
             fields: ['name' => ['John', 'Smith'], 'message' => ['Пpивет', 'x']],
         ));
 
-        self::assertSame(0, $outcome->score);
-        self::assertSame('', $outcome->reason);
+        // Array fields are flattened by RequestData::content(): name loses the
+        // Cyrillic requirement (60) and the mixed word in message adds 20.
+        self::assertSame(80, $outcome->score);
+        self::assertStringContainsString('no Cyrillic', $outcome->reason);
+        self::assertStringContainsString('mix Cyrillic', $outcome->reason);
     }
 
     public function testLengthCheckDisabled(): void

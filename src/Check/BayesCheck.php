@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace FormSpamChecker\Check;
 
 use FormSpamChecker\Bayes\Classifier;
+use FormSpamChecker\Behavioral\Honeypot;
 use FormSpamChecker\Config;
 use FormSpamChecker\Data\CheckOutcome;
 use FormSpamChecker\Data\CheckStatus;
 use FormSpamChecker\Data\RequestData;
+use InvalidArgumentException;
+use Override;
 
 /**
  * Bayesian classifier as a pipeline check.
@@ -20,9 +23,10 @@ use FormSpamChecker\Data\RequestData;
  *   abstains (`UNCERTAIN`, contributes 0);
  * - `bayes.threshold`     — spam probability that turns into a suspicion;
  * - `bayes.score_scale`   — score = round(probability * scale), capped at 100;
- * - `bayes.hard`          — when false (default) a match is only *suspicious*:
- *   a Bayesian model alone must not hard-block a submission. When true the
- *   outcome becomes a hard `SPAM` verdict.
+ * - `bayes.hard`          — when false (default) a match is only *suspicious*
+ *   and its score is capped below `thresholds.spam`: a Bayesian model alone
+ *   must not hard-block a submission. When true the outcome becomes a hard
+ *   `SPAM` verdict.
  *
  * The classified text is the user content with technical fields removed
  * (`fields.exclude`, static/dynamic honeypot names, the JS challenge fields).
@@ -34,11 +38,16 @@ final readonly class BayesCheck implements SpamCheckInterface
         private Config $config,
     ) {}
 
+    #[Override]
     public function name(): string
     {
         return 'bayes';
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
+    #[Override]
     public function check(RequestData $data): CheckOutcome
     {
         if (!$this->config->bool('bayes.enabled', false)) {
@@ -94,7 +103,16 @@ final readonly class BayesCheck implements SpamCheckInterface
             return new CheckOutcome($this->name(), CheckStatus::SPAM, $score, $reason, $evidence);
         }
 
-        return CheckOutcome::suspicious($this->name(), $score, $reason, $evidence);
+        // Keep a lone Bayesian signal below the spam threshold: together with
+        // the default score scale it would otherwise hard-block on its own.
+        $spamThreshold = max(1, $this->config->int('thresholds.spam', 60));
+
+        return CheckOutcome::suspicious(
+            $this->name(),
+            max(1, min($score, $spamThreshold - 1)),
+            $reason,
+            $evidence,
+        );
     }
 
     private function threshold(): float
@@ -104,7 +122,7 @@ final readonly class BayesCheck implements SpamCheckInterface
 
     private function score(float $probability, int $scale): int
     {
-        $score = (int) round($probability * $scale);
+        $score = (int) round($probability * (float) $scale);
 
         return max(1, min(100, $score));
     }
@@ -117,17 +135,23 @@ final readonly class BayesCheck implements SpamCheckInterface
     {
         $exclude = $this->config->excludedFields();
         $jsField = $this->config->string('behavioral.js_challenge.field', '_js');
+        if ($jsField === '') {
+            $jsField = '_js';
+        }
         $exclude[] = $jsField;
         $exclude[] = $jsField . '_token';
 
-        $content = $data->content($exclude);
-        $prefix = $this->config->string('behavioral.honeypot.field_prefix', '_hp_');
+        $honeypot = new Honeypot($this->config);
+        foreach ($honeypot->checkedStaticFields() as $staticField) {
+            $exclude[] = $staticField;
+        }
 
-        if ($prefix !== '') {
-            foreach (array_keys($content) as $name) {
-                if (str_starts_with($name, $prefix)) {
-                    unset($content[$name]);
-                }
+        $content = $data->content($exclude);
+        $prefix = $honeypot->prefix();
+
+        foreach (array_keys($content) as $name) {
+            if (str_starts_with($name, $prefix)) {
+                unset($content[$name]);
             }
         }
 

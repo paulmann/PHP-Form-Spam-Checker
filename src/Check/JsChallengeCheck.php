@@ -8,6 +8,8 @@ use FormSpamChecker\Behavioral\JsChallenge;
 use FormSpamChecker\Config;
 use FormSpamChecker\Data\CheckOutcome;
 use FormSpamChecker\Data\RequestData;
+use InvalidArgumentException;
+use Override;
 
 /**
  * Verifies the answer and the signed token of the JavaScript challenge.
@@ -27,11 +29,16 @@ final readonly class JsChallengeCheck implements SpamCheckInterface
 {
     public function __construct(private Config $config) {}
 
+    #[Override]
     public function name(): string
     {
         return 'js_challenge';
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
+    #[Override]
     public function check(RequestData $data): CheckOutcome
     {
         if (!$this->config->bool('behavioral.js_challenge.enabled', false)) {

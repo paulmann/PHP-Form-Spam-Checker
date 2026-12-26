@@ -9,6 +9,8 @@ use FormSpamChecker\Data\CheckOutcome;
 use FormSpamChecker\Data\CheckStatus;
 use FormSpamChecker\Data\RequestData;
 use FormSpamChecker\Dns\ResolverInterface;
+use InvalidArgumentException;
+use Override;
 
 /**
  * DNS blocklist lookup: the client IP is reversed and queried in every
@@ -35,11 +37,16 @@ final readonly class DnsblCheck implements SpamCheckInterface
         private Config $config,
     ) {}
 
+    #[Override]
     public function name(): string
     {
         return 'dnsbl';
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
+    #[Override]
     public function check(RequestData $data): CheckOutcome
     {
         $check = $this->name();
@@ -138,13 +145,21 @@ final readonly class DnsblCheck implements SpamCheckInterface
         }
 
         if (\strlen($packed) === 4) {
-            $octets = explode('.', $ip);
+            $octets = explode('.', (string) inet_ntop($packed));
 
             return implode('.', array_reverse($octets));
         }
 
         if (\strlen($packed) !== 16) {
             return '';
+        }
+
+        // IPv4-mapped IPv6 (::ffff:a.b.c.d) is an IPv4 client on a dual-stack
+        // socket; DNSBLs list it under the IPv4 name, never the nibble name.
+        if (substr($packed, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff") {
+            $octets = explode('.', (string) inet_ntop(substr($packed, 12)));
+
+            return implode('.', array_reverse($octets));
         }
 
         $hex = bin2hex($packed);

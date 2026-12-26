@@ -251,8 +251,12 @@ final readonly class SpfEvaluator
             );
         }
 
-        if (isset($parts[1]) && !ctype_digit(trim($parts[1]))) {
-            return new SpfEvaluation($domain, SpfResult::PERMERROR, $family . ' mechanism has an invalid prefix length', $lookups);
+        if (isset($parts[1])) {
+            $prefixPart = trim($parts[1]);
+            $maxPrefix = $family === 'ip4' ? 32 : 128;
+            if (!ctype_digit($prefixPart) || (int) $prefixPart > $maxPrefix) {
+                return new SpfEvaluation($domain, SpfResult::PERMERROR, $family . ' mechanism has an invalid prefix length', $lookups);
+            }
         }
 
         if (!$this->matchesCidr($ip, $argument, $family === 'ip4' ? 32 : 128)) {
@@ -295,21 +299,27 @@ final readonly class SpfEvaluator
             return new SpfEvaluation($domain, SpfResult::PERMERROR, $mechanism . ' mechanism without a valid domain', $lookups);
         }
 
-        $packedClient = inet_pton($ip);
-        $clientIsIpv4 = $packedClient !== false && \strlen($packedClient) === 4;
-
-        // ResolverInterface exposes A records only: an IPv6 client cannot match
-        // these mechanisms, and no query is spent on a match that cannot happen.
-        if (!$clientIsIpv4) {
-            return null;
+        if ($cidr !== null && (!ctype_digit($cidr) || (int) $cidr > 32)) {
+            return new SpfEvaluation($domain, SpfResult::PERMERROR, $mechanism . ' mechanism has an invalid prefix length', $lookups);
         }
 
+        // RFC 7208 §4.6.4 limits the number of DNS-querying terms, not the
+        // queries actually issued: count the term regardless of the client family.
         $lookups++;
         if ($this->limitExceeded($lookups)) {
             return $this->lookupLimitError($domain, $lookups, '');
         }
 
-        $suffix = \is_string($cidr) && ctype_digit($cidr) ? '/' . $cidr : '';
+        $packedClient = inet_pton($ip);
+        $clientIsIpv4 = $packedClient !== false && \strlen($packedClient) === 4;
+
+        // ResolverInterface exposes A records only: an IPv6 client cannot match
+        // these mechanisms, and no A query is spent on a match that cannot happen.
+        if (!$clientIsIpv4) {
+            return null;
+        }
+
+        $suffix = $cidr !== null ? '/' . (int) $cidr : '';
 
         if ($mechanism === 'a') {
             return $this->matchRecords($this->dns->a($target), $qualifier, $ip, $suffix, $domain, 'a:' . $target, $lookups);

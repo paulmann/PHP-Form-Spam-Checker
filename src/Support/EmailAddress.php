@@ -14,14 +14,10 @@ use FormSpamChecker\Data\RequestData;
  * `mailto:` URL or plain junk. The helpers never throw: anything that cannot be
  * read as an address becomes an empty string (or is skipped), and the calling
  * check decides what "no usable address" means.
+ * @psalm-api
  */
 final class EmailAddress
 {
-    /**
-     * Only the static helpers are part of the API.
-     */
-    private function __construct() {}
-
     /**
      * Normalise a raw field value to a lower-case address, `''` when invalid.
      *

@@ -20,6 +20,7 @@ use FormSpamChecker\Support\TextNormalizer;
  * depends on the casing a client used. Multipart and binary bodies are carried
  * verbatim for the protocol checks but are excluded from text scanning by
  * {@see self::scannableBody()}: uploaded file bytes are not prose.
+ * @psalm-api
  */
 final readonly class WafRequest
 {
@@ -31,6 +32,12 @@ final readonly class WafRequest
      * `waf.max_body_bytes`.
      */
     public const int DEFAULT_MAX_BODY_BYTES = 1048576;
+
+    /**
+     * Normalised body text precomputed once so the four content rules do not
+     * re-run NFKC normalisation on the same payload.
+     */
+    private string $scannable;
 
     /**
      * @param array<string, string> $headers lower-case header names
@@ -51,7 +58,9 @@ final readonly class WafRequest
         public array $fields = [],
         public ?int $now = null,
         public string $formId = 'default',
-    ) {}
+    ) {
+        $this->scannable = self::buildScannableBody($this->body, $this->effectiveContentType());
+    }
 
     /**
      * Build a request snapshot from superglobals or from explicit arrays.
@@ -79,10 +88,11 @@ final readonly class WafRequest
 
         $headers = self::headers($server);
         $body ??= self::readBody($maxBodyBytes);
+        $observedLength = \strlen($body);
         $body = self::truncate($body, $maxBodyBytes);
 
         $contentType = $headers['content-type'] ?? '';
-        $contentLength = \strlen($body);
+        $contentLength = $observedLength;
 
         if (isset($server['CONTENT_LENGTH']) && is_numeric($server['CONTENT_LENGTH'])) {
             $contentLength = (int) $server['CONTENT_LENGTH'];
@@ -92,6 +102,7 @@ final readonly class WafRequest
 
         $query = $get ?? [];
         if ($get === null) {
+            /** @var mixed $rawQuery */
             $rawQuery = $server['QUERY_STRING'] ?? '';
             if (\is_string($rawQuery) && $rawQuery !== '') {
                 parse_str($rawQuery, $query);
@@ -100,6 +111,7 @@ final readonly class WafRequest
         /** @var array<string, mixed> $query */
 
         $cookies = [];
+        /** @var mixed $value */
         foreach (($cookie ?? $_COOKIE) as $name => $value) {
             if (\is_string($name) && \is_string($value)) {
                 $cookies[$name] = $value;
@@ -167,6 +179,7 @@ final readonly class WafRequest
             return '';
         }
 
+        /** @var mixed $value */
         $value = $this->query[$name];
 
         return match (true) {
@@ -228,7 +241,9 @@ final readonly class WafRequest
      */
     public function isMultipart(): bool
     {
-        return str_contains(strtolower($this->effectiveContentType()), 'multipart/');
+        $type = strtolower(trim(explode(';', $this->effectiveContentType(), 2)[0]));
+
+        return str_starts_with($type, 'multipart/');
     }
 
     /**
@@ -255,17 +270,26 @@ final readonly class WafRequest
      */
     public function scannableBody(): string
     {
-        if ($this->body === '' || $this->isMultipart()) {
+        return $this->scannable;
+    }
+
+    private static function buildScannableBody(string $body, string $contentType): string
+    {
+        if ($body === '') {
             return '';
         }
 
-        $type = strtolower(trim(explode(';', $this->effectiveContentType())[0]));
+        $type = strtolower(trim(explode(';', $contentType, 2)[0]));
+
+        if (str_starts_with($type, 'multipart/')) {
+            return '';
+        }
 
         if (preg_match('#^(application/octet-stream|image/|audio/|video/|font/)#', $type) === 1) {
             return '';
         }
 
-        return TextNormalizer::normalise($this->body);
+        return TextNormalizer::normalise($body);
     }
 
     public function timestamp(): int

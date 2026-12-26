@@ -118,7 +118,7 @@ final class DataTest extends TestCase
     public function testCheckOutcomeRejectsInvalidScores(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        new CheckOutcome('x', CheckStatus::HAM, 101);
+        self::assertInstanceOf(CheckOutcome::class, new CheckOutcome('x', CheckStatus::HAM, 101));
     }
 
     public function testCheckOutcomeToArray(): void
@@ -167,7 +167,7 @@ final class DataTest extends TestCase
     public function testVerdictRejectsInvalidScore(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        new Verdict(Status::Clean, 101);
+        self::assertInstanceOf(Verdict::class, new Verdict(Status::Clean, 101));
     }
 
     public function testConfigV2Defaults(): void

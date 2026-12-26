@@ -52,12 +52,29 @@
   // text checks (links.exclude / fields.exclude), otherwise it counts as a link.
   document.getElementById('page_url').value = location.href;
 
+  function showMessage(box, kind, text) {
+    box.className = 'msg' + (kind ? ' ' + kind : '');
+    box.setAttribute('role', kind === 'err' ? 'alert' : 'status');
+    box.setAttribute('aria-live', kind === 'err' ? 'assertive' : 'polite');
+    box.textContent = text;
+  }
+
+  var pending = false;
+
   document.getElementById('feedback').addEventListener('submit', async function (event) {
     event.preventDefault();
+    if (pending) {
+      return;
+    }
+
     var form = event.target;
+    var button = form.querySelector('button[type="submit"]');
     var box = document.getElementById('result');
-    box.className = 'msg';
-    box.textContent = 'Отправляем…';
+    pending = true;
+    if (button) {
+      button.disabled = true;
+    }
+    showMessage(box, '', 'Отправляем…');
 
     try {
       // X-Requested-With: XMLHttpRequest makes response=auto answer JSON.
@@ -69,16 +86,19 @@
       var data = await response.json().catch(function () { return {}; });
 
       if (response.ok && data.ok) {
-        box.className = 'msg ok';
-        box.textContent = data.message || 'Заявка принята.';
+        showMessage(box, 'ok', data.message || 'Заявка принята.');
         form.reset();
+        document.getElementById('page_url').value = location.href;
       } else {
-        box.className = 'msg err';
-        box.textContent = data.message || 'Заявка отклонена (HTTP ' + response.status + ').';
+        showMessage(box, 'err', data.message || 'Заявка отклонена (HTTP ' + response.status + ').');
       }
     } catch (error) {
-      box.className = 'msg err';
-      box.textContent = 'Ошибка сети: ' + error.message;
+      showMessage(box, 'err', 'Ошибка сети: ' + error.message);
+    } finally {
+      pending = false;
+      if (button) {
+        button.disabled = false;
+      }
     }
   });
 </script>

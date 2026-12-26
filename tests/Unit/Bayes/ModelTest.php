@@ -85,6 +85,6 @@ final class ModelTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
 
-        new Model(spamDocuments: -1);
+        self::assertInstanceOf(Model::class, new Model(spamDocuments: -1));
     }
 }

@@ -6,13 +6,15 @@ namespace FormSpamChecker\Bayes;
 
 use FormSpamChecker\Support\TextNormalizer;
 use InvalidArgumentException;
+use Override;
 
 /**
  * Deterministic Unicode tokeniser for the Bayesian classifier.
  *
  * - the text is lower-cased with `mb_strtolower()` (UTF-8);
- * - tokens are split on anything that is not a letter or a decimal digit, so
- *   punctuation, markup and emoji disappear and no language is privileged;
+ * - tokens are split on anything that is not a letter, a combining mark or a
+ *   decimal digit, so punctuation, markup and emoji disappear and no language
+ *   is privileged;
  * - words shorter than `$minLength` (default 2) are dropped as noise;
  * - consecutive kept words produce bigrams ("buy now"), which carry much of the
  *   signal in short spam messages;
@@ -24,6 +26,9 @@ use InvalidArgumentException;
  */
 final readonly class UnicodeTokenizer implements TokenizerInterface
 {
+    /**
+     * @throws InvalidArgumentException
+     */
     public function __construct(
         private int $minLength = 2,
         private bool $bigrams = true,
@@ -48,6 +53,7 @@ final readonly class UnicodeTokenizer implements TokenizerInterface
         }
     }
 
+    #[Override]
     public function tokenize(string $text): array
     {
         $text = TextNormalizer::normaliseForMatching($text);
@@ -56,11 +62,16 @@ final readonly class UnicodeTokenizer implements TokenizerInterface
             return [];
         }
 
+        $byteLimit = $this->maxTextLength * 4;
+        if (\strlen($text) > $byteLimit) {
+            $text = mb_strcut($text, 0, $byteLimit, 'UTF-8');
+        }
+
         if (mb_strlen($text, 'UTF-8') > $this->maxTextLength) {
             $text = mb_substr($text, 0, $this->maxTextLength, 'UTF-8');
         }
 
-        $parts = preg_split('/[^\p{L}\p{Nd}]+/u', $text, -1, PREG_SPLIT_NO_EMPTY);
+        $parts = preg_split('/[^\p{L}\p{M}\p{Nd}]+/u', $text, -1, PREG_SPLIT_NO_EMPTY);
 
         if (!\is_array($parts)) {
             return [];

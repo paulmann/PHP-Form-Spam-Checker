@@ -42,8 +42,6 @@ return [
 
     // Full FormSpamChecker\Config array (optional: defaults are used).
     'config' => [
-        // Only used by integrations/auto-prepend.php.
-        'auto' => false,
         'thresholds' => [
             'suspicious' => 30,
             'spam' => 60,

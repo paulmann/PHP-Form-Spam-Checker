@@ -69,7 +69,7 @@ final class WafRequestTest extends TestCase
         );
 
         self::assertSame(10, \strlen($request->body));
-        self::assertSame(10, $request->contentLength);
+        self::assertSame(100, $request->contentLength, 'the declared size keeps the observed client length');
     }
 
     public function testForwardedForIsIgnoredUnlessTheProxyIsTrusted(): void

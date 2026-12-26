@@ -17,6 +17,7 @@ use FormSpamChecker\Waf\Rules\RateLimitRule;
 use FormSpamChecker\Waf\Rules\ScannerRule;
 use FormSpamChecker\Waf\Rules\SqlInjectionRule;
 use FormSpamChecker\Waf\Rules\XssRule;
+use InvalidArgumentException;
 use NoDiscard;
 use Throwable;
 
@@ -31,6 +32,7 @@ use Throwable;
  *
  * A rule that throws is reported to the logger and skipped: one broken rule
  * must never turn the firewall into an outage.
+ * @psalm-api
  */
 final class Waf
 {
@@ -58,6 +60,7 @@ final class Waf
 
     /**
      * Inspect one request and aggregate the rule findings.
+     * @throws InvalidArgumentException
      */
     #[NoDiscard]
     public function inspect(WafRequest $request): WafVerdict

@@ -9,12 +9,43 @@ declare(strict_types=1);
  * See src/Cli/WafCommand.php for the payload format and exit codes.
  */
 
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit(1);
+}
+
 ini_set('display_errors', 'stderr');
 ini_set('log_errors', '0');
 error_reporting(E_ALL);
 
-require dirname(__DIR__) . '/autoload.php';
+register_shutdown_function(static function (): void {
+    $error = error_get_last();
 
-$command = new FormSpamChecker\Cli\WafCommand();
+    if ($error === null || !\in_array($error['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true)) {
+        return;
+    }
 
-exit($command->run($argv));
+    fwrite(STDERR, 'waf-check: fatal bootstrap error' . PHP_EOL);
+    fwrite(STDOUT, '{"blocked":false,"status":"error","score":0,"findings":[],"reasons":["bootstrap failed"]}' . PHP_EOL);
+    exit(3);
+});
+
+try {
+    require dirname(__DIR__) . '/autoload.php';
+
+    $command = new FormSpamChecker\Cli\WafCommand();
+
+    exit($command->run($argv));
+} catch (Throwable $exception) {
+    fwrite(STDERR, 'waf-check: ' . $exception->getMessage() . PHP_EOL);
+    $json = json_encode([
+        'blocked' => false,
+        'status' => 'error',
+        'score' => 0,
+        'findings' => [],
+        'reasons' => [$exception->getMessage()],
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+    fwrite(STDOUT, ($json === false ? '{"blocked":false,"status":"error","score":0,"findings":[],"reasons":["bootstrap failed"]}' : $json) . PHP_EOL);
+
+    exit(3);
+}

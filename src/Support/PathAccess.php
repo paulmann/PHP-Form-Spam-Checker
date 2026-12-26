@@ -77,6 +77,23 @@ final class PathAccess
         $who = $user ?? 'the current process';
         $target = $user !== null ? self::target($user) : null;
 
+        if ($user !== null && $target === null) {
+            return [
+                'kind' => $kind,
+                'path' => $path,
+                'type' => $type,
+                'exists' => $exists,
+                'checked_path' => $probe,
+                'owner' => self::name($ownerId, true),
+                'group' => self::name($groupId, false),
+                'mode' => \sprintf('%04o', $mode),
+                'readable' => false,
+                'writable' => false,
+                'ok' => false,
+                'message' => 'cannot resolve user "' . $user . '"',
+            ];
+        }
+
         if ($target !== null) {
             $readable = self::allowed($stat, $mode, $target, 4);
             $writable = self::allowed($stat, $mode, $target, 2);
@@ -88,7 +105,7 @@ final class PathAccess
             $writable = is_writable($probe);
         }
 
-        $ok = $exists ? ($readable && $writable) : ($readable && $writable);
+        $ok = $readable && $writable;
         $message = '';
 
         if ($exists) {
@@ -146,8 +163,10 @@ final class PathAccess
         $groups = [$gid];
 
         if (\function_exists('posix_getgrouplist')) {
+            /** @var mixed $list */
             $list = posix_getgrouplist($user, $gid);
             if (\is_array($list)) {
+                /** @var mixed $group */
                 foreach ($list as $group) {
                     if (\is_int($group)) {
                         $groups[] = $group;

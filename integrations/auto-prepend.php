@@ -17,14 +17,24 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/autoload.php';
 
-$waf = FormSpamChecker\Integration\WafGuard::boot();
+(static function (): void {
+    try {
+        $waf = FormSpamChecker\Integration\WafGuard::boot();
 
-if ($waf->enabled()) {
-    $waf->run();
-}
+        if ($waf->enabled()) {
+            $waf->run();
+        }
+    } catch (\Throwable $exception) {
+        error_log('[waf] bootstrap failed (fail open): ' . $exception->getMessage());
+    }
 
-$guard = FormSpamChecker\Integration\FormGuard::boot();
+    try {
+        $guard = FormSpamChecker\Integration\FormGuard::boot();
 
-if ($guard->config()->bool('auto', false)) {
-    $guard->run();
-}
+        if ($guard->config()->bool('auto', false)) {
+            $guard->run();
+        }
+    } catch (\Throwable $exception) {
+        error_log('[spam-guard] bootstrap failed (fail open): ' . $exception->getMessage());
+    }
+})();

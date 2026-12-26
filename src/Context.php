@@ -11,6 +11,7 @@ use FormSpamChecker\Support\ClientIp;
  *
  * Everything here is untrusted input: the checker only uses it as a signal and
  * never interpolates it into SQL, shell commands or HTML.
+ * @psalm-api
  */
 final class Context
 {
@@ -69,14 +70,23 @@ final class Context
      */
     public static function fromArray(array $data): self
     {
-        $now = $data['now'] ?? null;
+        /** @var mixed $nowValue */
+        $nowValue = $data['now'] ?? null;
+        $now = null;
+
+        if (\is_int($nowValue) || \is_string($nowValue)) {
+            $parsed = filter_var($nowValue, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if (\is_int($parsed)) {
+                $now = $parsed;
+            }
+        }
 
         return new self(
             ip: self::str($data, 'ip'),
             userAgent: self::str($data, 'userAgent', 'user_agent', 'ua'),
             referer: self::str($data, 'referer'),
             page: self::str($data, 'page'),
-            now: \is_int($now) || (\is_string($now) && ctype_digit($now)) ? (int) $now : null,
+            now: $now,
         );
     }
 

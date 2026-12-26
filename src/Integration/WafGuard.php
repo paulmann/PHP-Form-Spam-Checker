@@ -17,6 +17,7 @@ use FormSpamChecker\Waf\Waf;
 use FormSpamChecker\Waf\WafFinding;
 use FormSpamChecker\Waf\WafRequest;
 use FormSpamChecker\Waf\WafVerdict;
+use InvalidArgumentException;
 use Throwable;
 
 /**
@@ -44,6 +45,7 @@ use Throwable;
  * The default skip list protects the administrative areas where a false
  * positive would lock an operator out. The guard never throws into the
  * application: configuration, storage or rule problems degrade to "pass".
+ * @psalm-api
  */
 final class WafGuard
 {
@@ -56,7 +58,7 @@ final class WafGuard
      *
      * @var list<string>
      */
-    private const array DEFAULT_SKIP = [
+    public const array DEFAULT_SKIP = [
         '#^/bitrix/admin#i',
         '#^/wp-admin#i',
         '#^/admin(?:/|$)#i',
@@ -127,6 +129,7 @@ final class WafGuard
             return self::disabled($site);
         }
 
+        /** @var mixed $values */
         $values = $raw['config'] ?? [];
         if (!\is_array($values)) {
             $values = [];
@@ -269,6 +272,7 @@ final class WafGuard
 
     /**
      * Evaluate one request without producing a response.
+     * @throws InvalidArgumentException
      */
     public function inspect(WafRequest $request): WafVerdict
     {
@@ -342,10 +346,7 @@ final class WafGuard
     /**
      * Answer a blocked request and terminate. Public so that a front
      * controller can reuse the guard's response format.
-     */
-    /**
      * Build the response for a blocked request without producing output.
-     *
      * @return array{status: int, headers: array<string, string>, body: string}
      */
     public function buildResponse(WafRequest $request, WafVerdict $verdict): array
@@ -539,6 +540,7 @@ final class WafGuard
                 continue;
             }
 
+            /** @var mixed $limit */
             $limit = $finding->evidence['max_body_bytes'] ?? null;
 
             return \is_int($limit) && $limit >= 0 ? $limit : null;
@@ -609,8 +611,9 @@ final class WafGuard
         }
     }
 
-    private static function ruleEnabled(Config $config, string $rule): bool
+    public static function ruleEnabled(Config $config, string $rule): bool
     {
+        /** @var mixed $raw */
         $raw = $config->get('waf.rules.' . $rule, false);
 
         if (\is_bool($raw)) {
@@ -656,6 +659,7 @@ final class WafGuard
 
         $result = [];
 
+        /** @var mixed $item */
         foreach ($value as $item) {
             if (\is_string($item) && $item !== '') {
                 $result[] = $item;
@@ -667,6 +671,10 @@ final class WafGuard
 
     private function matches(string $pattern, string $uri): bool
     {
+        if ($pattern === '') {
+            return false;
+        }
+
         return @preg_match($pattern, $uri) === 1;
     }
     /**

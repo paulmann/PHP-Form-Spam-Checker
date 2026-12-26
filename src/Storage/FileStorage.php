@@ -6,6 +6,7 @@ namespace FormSpamChecker\Storage;
 
 use FormSpamChecker\Exception\StorageException;
 use JsonException;
+use Override;
 
 /**
  * File-backed storage with advisory locking and atomic in-place counters.
@@ -25,6 +26,9 @@ final class FileStorage implements StorageInterface
      */
     private readonly int $gcPercent;
 
+    /**
+     * @throws \FormSpamChecker\Exception\StorageException
+     */
     public function __construct(string $directory, int $gcPercent = 2)
     {
         $this->directory = rtrim($directory, '/\\');
@@ -58,18 +62,27 @@ final class FileStorage implements StorageInterface
         }
     }
 
+    /**
+     * @throws \FormSpamChecker\Exception\StorageException
+     */
+    #[Override]
     public function increment(string $key, int $ttl): int
     {
         return $this->lockedUpdate($key, $ttl, static function (?int $count): array {
             return [($count ?? 0) + 1, null];
-        });
+        }, true);
     }
 
+    /**
+     * @throws \FormSpamChecker\Exception\StorageException
+     */
+    #[Override]
     public function set(string $key, string $value, int $ttl): void
     {
-        $this->lockedUpdate($key, $ttl, static fn(): array => [null, $value]);
+        $this->lockedUpdate($key, $ttl, static fn(): array => [null, $value], false);
     }
 
+    #[Override]
     public function get(string $key): ?string
     {
         $file = $this->path($key);
@@ -102,6 +115,7 @@ final class FileStorage implements StorageInterface
         return $entry['value'];
     }
 
+    #[Override]
     public function delete(string $key): void
     {
         $file = $this->path($key);
@@ -110,6 +124,7 @@ final class FileStorage implements StorageInterface
         }
     }
 
+    #[Override]
     public function gc(): void
     {
         $now = time();
@@ -126,31 +141,43 @@ final class FileStorage implements StorageInterface
 
             $mtime = @filemtime($file);
 
-            $handle = @fopen($file, 'rb');
+            $handle = @fopen($file, 'r+b');
             if ($handle === false) {
                 continue;
             }
 
+            $retryUnlink = false;
+
             try {
-                if (!flock($handle, LOCK_SH)) {
+                // Exclusive lock: re-read and unlink while holding it so a
+                // concurrent lockedUpdate() cannot refresh the entry between
+                // the expiry check and the deletion.
+                if (!flock($handle, LOCK_EX)) {
                     continue;
                 }
+
+                rewind($handle);
                 $raw = stream_get_contents($handle);
+
+                if ($raw === false) {
+                    continue;
+                }
+
+                if ($raw === '' && $mtime !== false && $mtime > $now - 60) {
+                    continue;
+                }
+
+                $entry = $this->decode($raw);
+                if ($entry === null || $entry['expires'] <= $now) {
+                    // Windows cannot unlink an open file: retry after closing.
+                    $retryUnlink = !@unlink($file);
+                }
             } finally {
                 flock($handle, LOCK_UN);
                 fclose($handle);
             }
 
-            if ($raw === false) {
-                continue;
-            }
-
-            if ($raw === '' && $mtime !== false && $mtime > $now - 60) {
-                continue;
-            }
-
-            $entry = $this->decode($raw);
-            if ($entry === null || $entry['expires'] <= $now) {
+            if ($retryUnlink) {
                 @unlink($file);
             }
         }
@@ -162,9 +189,11 @@ final class FileStorage implements StorageInterface
     }
 
     /**
-     * @param callable(?int): array{0: int|null, 1: string|null} $mutator
+     * @param  callable(?int): array{0: int|null, 1: string|null} $mutator
+     * @param  bool                                               $preserveExpiry keep an alive entry's expiry (fixed window counter)
+     * @throws \FormSpamChecker\Exception\StorageException
      */
-    private function lockedUpdate(string $key, int $ttl, callable $mutator): int
+    private function lockedUpdate(string $key, int $ttl, callable $mutator, bool $preserveExpiry): int
     {
         $file = $this->path($key);
 
@@ -185,19 +214,36 @@ final class FileStorage implements StorageInterface
 
             $raw = stream_get_contents($handle);
             $existing = $this->decode($raw === false ? '' : $raw);
-            $current = $existing !== null && $existing['expires'] > time() ? (int) $existing['value'] : null;
+            $now = time();
+            $alive = $existing !== null && $existing['expires'] > $now;
+            $current = $alive ? (int) $existing['value'] : null;
+            $expires = $preserveExpiry && $alive ? $existing['expires'] : $now + max(1, $ttl);
 
             [$count, $value] = $mutator($current);
 
-            $payload = json_encode([
-                'value' => $value ?? (string) $count,
-                'expires' => time() + max(1, $ttl),
-            ], JSON_THROW_ON_ERROR);
+            try {
+                $payload = json_encode([
+                    'value' => $value ?? (string) $count,
+                    'expires' => $expires,
+                ], JSON_THROW_ON_ERROR);
+            } catch (JsonException $exception) {
+                throw new StorageException(
+                    \sprintf('Cannot encode storage entry %s: %s', $file, $exception->getMessage()),
+                    0,
+                    $exception,
+                );
+            }
 
-            ftruncate($handle, 0);
+            if (!ftruncate($handle, 0)) {
+                throw new StorageException(\sprintf('Cannot truncate storage entry: %s', $file));
+            }
             rewind($handle);
-            fwrite($handle, $payload);
-            fflush($handle);
+            if (fwrite($handle, $payload) !== \strlen($payload)) {
+                throw new StorageException(\sprintf('Cannot write storage entry: %s', $file));
+            }
+            if (!fflush($handle)) {
+                throw new StorageException(\sprintf('Cannot flush storage entry: %s', $file));
+            }
             flock($handle, LOCK_UN);
 
             if ($this->gcPercent > 0 && random_int(1, 100) <= $this->gcPercent) {
@@ -206,9 +252,7 @@ final class FileStorage implements StorageInterface
 
             return $count ?? (int) ($value ?? 0);
         } finally {
-            if (\is_resource($handle)) {
-                fclose($handle);
-            }
+            fclose($handle);
         }
     }
 

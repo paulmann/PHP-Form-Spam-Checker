@@ -10,6 +10,8 @@ use FormSpamChecker\Data\CheckStatus;
 use FormSpamChecker\Data\RequestData;
 use FormSpamChecker\Exception\InvalidConfigException;
 use FormSpamChecker\Token\FormToken;
+use InvalidArgumentException;
+use Override;
 
 /**
  * Signed time trap: a token records when the form was rendered.
@@ -22,11 +24,16 @@ final readonly class TimeTrapCheck implements SpamCheckInterface
 {
     public function __construct(private Config $config) {}
 
+    #[Override]
     public function name(): string
     {
         return 'time_trap';
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
+    #[Override]
     public function check(RequestData $data): CheckOutcome
     {
         if (!$this->config->bool('time_trap.enabled', false)) {
@@ -35,6 +42,8 @@ final readonly class TimeTrapCheck implements SpamCheckInterface
 
         $field = $this->config->string('time_trap.field', '_fs_ts');
         $token = $data->field($field);
+        $spamScore = max(1, min(100, $this->config->int('time_trap.spam_score', 80)));
+        $suspiciousScore = max(1, min(100, $this->config->int('time_trap.suspicious_score', 30)));
 
         if ($token === '') {
             if (!$this->config->bool('time_trap.require_token', true)) {
@@ -43,7 +52,7 @@ final readonly class TimeTrapCheck implements SpamCheckInterface
 
             return CheckOutcome::suspicious(
                 $this->name(),
-                $this->config->int('time_trap.suspicious_score', 30),
+                $suspiciousScore,
                 'time token missing',
                 ['field' => $field],
             );
@@ -61,7 +70,7 @@ final readonly class TimeTrapCheck implements SpamCheckInterface
             return new CheckOutcome(
                 $this->name(),
                 CheckStatus::SPAM,
-                $this->config->int('time_trap.spam_score', 80),
+                $spamScore,
                 'forged or corrupted time token',
                 ['field' => $field],
             );
@@ -69,22 +78,25 @@ final readonly class TimeTrapCheck implements SpamCheckInterface
 
         $age = $data->timestamp() - $issuedAt;
 
-        if ($age < 0) {
+        // Tolerate small clock drift between render and verify nodes
+        // (same 5 s window used by Behavioral\JsChallenge).
+        if ($age < -5) {
             return new CheckOutcome(
                 $this->name(),
                 CheckStatus::SPAM,
-                $this->config->int('time_trap.spam_score', 80),
+                $spamScore,
                 'time token issued in the future',
                 ['age' => $age],
             );
         }
 
-        $minSeconds = $this->config->int('time_trap.min_seconds', 2);
+        $age = max(0, $age);
+        $minSeconds = max(0, $this->config->int('time_trap.min_seconds', 2));
         if ($age < $minSeconds) {
             return new CheckOutcome(
                 $this->name(),
                 CheckStatus::SPAM,
-                $this->config->int('time_trap.spam_score', 80),
+                $spamScore,
                 \sprintf('form submitted after %d s, minimum is %d s', $age, $minSeconds),
                 ['age' => $age, 'min' => $minSeconds],
             );
@@ -94,7 +106,7 @@ final readonly class TimeTrapCheck implements SpamCheckInterface
         if ($age > $maxSeconds) {
             return CheckOutcome::suspicious(
                 $this->name(),
-                $this->config->int('time_trap.suspicious_score', 30),
+                $suspiciousScore,
                 \sprintf('time token is %d s old (max %d s), page was probably cached', $age, $maxSeconds),
                 ['age' => $age, 'max' => $maxSeconds],
             );

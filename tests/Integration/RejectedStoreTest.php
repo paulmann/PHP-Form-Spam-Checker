@@ -271,6 +271,78 @@ final class RejectedStoreTest extends TempDirTestCase
         self::assertSame([], $store->purgeCandidates(30));
     }
 
+    public function testPurgeRemovesStoredUploadCopies(): void
+    {
+        $root = $this->tempDir();
+        $upload = $this->tempDir() . DIRECTORY_SEPARATOR . 'quote.pdf';
+        file_put_contents($upload, 'PDFDATA');
+
+        [$config, $store] = $this->boot($root, ['rejected' => ['store_files' => true]]);
+        $record = $this->capture($config, files: [
+            'document' => [
+                'name' => 'quote.pdf',
+                'type' => 'application/pdf',
+                'tmp_name' => $upload,
+                'error' => UPLOAD_ERR_OK,
+                'size' => 7,
+            ],
+        ]);
+        self::assertIsArray($record);
+        $filesDir = $store->directory() . DIRECTORY_SEPARATOR . 'files' . DIRECTORY_SEPARATOR . $record['id'];
+        self::assertDirectoryExists($filesDir);
+
+        touch($store->directory() . DIRECTORY_SEPARATOR . $record['id'] . '.json', time() - 40 * 86400);
+
+        self::assertSame([$record['id']], $store->purge(30));
+        self::assertDirectoryDoesNotExist($filesDir);
+    }
+
+    public function testMinimalRecordDropsOrphanUploadCopies(): void
+    {
+        $root = $this->tempDir();
+        $upload = $this->tempDir() . DIRECTORY_SEPARATOR . 'quote.pdf';
+        file_put_contents($upload, 'PDFDATA');
+
+        [$config, $store] = $this->boot($root, [
+            'rejected' => ['store_files' => true, 'max_bytes_per_record' => 1280],
+        ]);
+        $request = new RequestData(
+            fields: ['name' => 'John Smith'],
+            ip: '203.0.113.77',
+            headers: [
+                'host' => 'example.ru',
+                'user-agent' => str_repeat('A', 3000),
+                'content-type' => 'application/x-www-form-urlencoded',
+            ],
+            method: 'POST',
+            uri: '/contact',
+            formId: 'lead',
+        );
+        $record = RejectedStore::capture(
+            $request,
+            $config,
+            $this->spamVerdict(),
+            'example.ru',
+            'lead',
+            RejectedStore::REASON_SPAM,
+            ['HTTPS' => 'on', 'HTTP_HOST' => 'example.ru', 'REQUEST_URI' => '/contact'],
+            ['document' => [
+                'name' => 'quote.pdf',
+                'type' => 'application/pdf',
+                'tmp_name' => $upload,
+                'error' => UPLOAD_ERR_OK,
+                'size' => 7,
+            ]],
+        );
+
+        self::assertIsArray($record);
+        self::assertTrue($record['truncated']);
+        self::assertSame([], $record['payload']['files']);
+        self::assertDirectoryDoesNotExist(
+            $store->directory() . DIRECTORY_SEPARATOR . 'files' . DIRECTORY_SEPARATOR . $record['id'],
+        );
+    }
+
     public function testStatusLifecycleIgnoreExpiredList(): void
     {
         $root = $this->tempDir();

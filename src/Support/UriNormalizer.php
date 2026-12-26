@@ -10,6 +10,7 @@ namespace FormSpamChecker\Support;
  * Percent-encoding, dot segments and repeated slashes must not hide a path from
  * the WAF or make a skip rule apply to a different path than the application
  * sees after its own normalisation.
+ * @psalm-api
  */
 final class UriNormalizer
 {
@@ -42,7 +43,9 @@ final class UriNormalizer
         }
 
         $path = str_replace('\\', '/', $path);
-        $trailing = str_ends_with($path, '/');
+        $trailing = str_ends_with($path, '/')
+            || str_ends_with($path, '/.')
+            || str_ends_with($path, '/..');
         $segments = explode('/', $path);
         $stack = [];
 
@@ -59,7 +62,11 @@ final class UriNormalizer
             $stack[] = $segment;
         }
 
-        $normalized = '/' . implode('/', $stack);
+        $encoded = array_map(
+            static fn(string $segment): string => strtr($segment, ['%' => '%25', '?' => '%3F', '#' => '%23']),
+            $stack,
+        );
+        $normalized = '/' . implode('/', $encoded);
 
         if ($trailing && $normalized !== '/') {
             $normalized .= '/';
@@ -69,6 +76,11 @@ final class UriNormalizer
     }
 
     /**
+     * Raw URI plus the normalised form — for `waf_match` allowlists only.
+     *
+     * Never use the raw variant for skip matching: `/admin/../public` would
+     * match a skip rule for `/admin` while the application serves `/public`.
+     *
      * @return list<string>
      */
     public static function variants(string $uri): array

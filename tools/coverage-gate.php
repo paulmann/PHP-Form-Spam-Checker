@@ -229,7 +229,7 @@ function readFileMetrics(object $file): ?array
     $methods = 0;
     $coveredMethods = 0;
 
-    if (count($file->metrics) > 0) {
+    if (isset($file->metrics['statements'])) {
         $metrics = $file->metrics;
         $statements = (int) $metrics['statements'];
         $coveredStatements = (int) $metrics['coveredstatements'];
@@ -245,9 +245,10 @@ function readFileMetrics(object $file): ?array
                 if ($hits > 0) {
                     $coveredMethods++;
                 }
+                continue;
             }
 
-            if ($type === 'method' || $type === 'stmt') {
+            if ($type === 'stmt') {
                 $statements++;
                 if ($hits > 0) {
                     $coveredStatements++;

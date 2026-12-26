@@ -136,6 +136,12 @@ final class TextNormalizer
      */
     public static function jsonStrings(string $text, int $maxDepth = 8): array
     {
+        $text = self::scrubUtf8($text);
+
+        if (str_starts_with($text, "\xEF\xBB\xBF")) {
+            $text = substr($text, 3);
+        }
+
         $text = trim($text);
 
         if ($text === '' || ($text[0] !== '{' && $text[0] !== '[')) {
@@ -164,6 +170,10 @@ final class TextNormalizer
         $variants = self::urlVariants($text, 2, $maxBytes);
 
         foreach ($variants as $variant) {
+            if (\count($variants) >= self::MAX_VARIANTS) {
+                return $variants;
+            }
+
             $html = self::htmlDecoded($variant);
 
             if ($html !== $variant && \strlen($html) <= $maxBytes && !\in_array($html, $variants, true)) {
@@ -171,17 +181,33 @@ final class TextNormalizer
             }
         }
 
-        foreach (self::jsonStrings($text) as $jsonString) {
-            foreach (self::urlVariants($jsonString, 2, $maxBytes) as $variant) {
-                if (\strlen($variant) <= $maxBytes && !\in_array($variant, $variants, true)) {
-                    $variants[] = $variant;
-                }
+        $jsonSources = $variants;
+
+        foreach ($jsonSources as $jsonSource) {
+            if (\count($variants) >= self::MAX_VARIANTS) {
+                return $variants;
             }
 
-            $html = self::htmlDecoded($jsonString);
+            foreach (self::jsonStrings($jsonSource) as $jsonString) {
+                foreach (self::urlVariants($jsonString, 2, $maxBytes) as $variant) {
+                    if (\strlen($variant) <= $maxBytes && !\in_array($variant, $variants, true)) {
+                        $variants[] = $variant;
 
-            if ($html !== $jsonString && \strlen($html) <= $maxBytes && !\in_array($html, $variants, true)) {
-                $variants[] = $html;
+                        if (\count($variants) >= self::MAX_VARIANTS) {
+                            return $variants;
+                        }
+                    }
+                }
+
+                $html = self::htmlDecoded($jsonString);
+
+                if ($html !== $jsonString && \strlen($html) <= $maxBytes && !\in_array($html, $variants, true)) {
+                    $variants[] = $html;
+
+                    if (\count($variants) >= self::MAX_VARIANTS) {
+                        return $variants;
+                    }
+                }
             }
         }
 
@@ -213,6 +239,7 @@ final class TextNormalizer
             return;
         }
 
+        /** @var mixed $item */
         foreach ($value as $item) {
             if (\is_string($item)) {
                 if ($item !== '') {

@@ -38,6 +38,7 @@ use FormSpamChecker\Security\Fail2Ban;
 use FormSpamChecker\Storage\FileStorage;
 use FormSpamChecker\Storage\MemoryStorage;
 use FormSpamChecker\Storage\StorageInterface;
+use InvalidArgumentException;
 use Throwable;
 
 /**
@@ -51,6 +52,7 @@ use Throwable;
  * The 1.x method `check(array $fields, ?Context, string $formId)` is kept as a
  * compatibility layer over {@see RequestData}; new code should pass a
  * RequestData to `checkRequest()`.
+ * @psalm-api
  */
 final class SpamChecker
 {
@@ -90,13 +92,17 @@ final class SpamChecker
     /**
      * 1.x-compatible entry point.
      *
-     * @param array<string, mixed> $fields
+     * @param  array<string, mixed>     $fields
+     * @throws InvalidArgumentException
      */
     public function check(array $fields, ?Context $context = null, string $formId = 'default'): Verdict
     {
         return $this->checkRequest($this->requestFromLegacy($fields, $context, $formId));
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
     public function checkRequest(RequestData $request): Verdict
     {
         $config = $this->config->form($request->formId);
@@ -109,7 +115,7 @@ final class SpamChecker
             $logger,
             $this->http ?? new CurlClient(),
             $this->cache ?? self::createCache($config),
-            $this->dns ?? self::createDns($config),
+            $this->dns,
         );
 
         $verdict = (new SpamPipeline($checks))->process($request, $config);
@@ -124,6 +130,7 @@ final class SpamChecker
     /**
      * The standard pipeline: cheap local checks first, network checks last.
      *
+     * @throws InvalidArgumentException
      * @return list<SpamCheckInterface>
      */
     public static function defaultChecks(
@@ -206,13 +213,14 @@ final class SpamChecker
 
     /**
      * Build the Bayesian classifier from configuration (model stored in cache).
+     * @throws InvalidArgumentException
      */
     public static function createBayesClassifier(Config $config, ?CacheInterface $cache = null): Bayes\Classifier
     {
         $cache ??= self::createCache($config);
 
         return new Bayes\Classifier(
-            new Bayes\CacheModelStorage($cache, 'bayes.model.' . sha1($config->bayesStoragePath())),
+            new Bayes\CacheModelStorage($cache, 'bayes.model.' . hash('sha256', $config->bayesStoragePath())),
             max(0, $config->int('bayes.min_documents', 20)),
             $config->float('bayes.threshold', 0.92),
         );

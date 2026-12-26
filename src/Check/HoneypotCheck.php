@@ -9,6 +9,8 @@ use FormSpamChecker\Config;
 use FormSpamChecker\Data\CheckOutcome;
 use FormSpamChecker\Data\CheckStatus;
 use FormSpamChecker\Data\RequestData;
+use InvalidArgumentException;
+use Override;
 
 /**
  * Static honeypot: fields hidden with CSS that a human never fills.
@@ -19,18 +21,24 @@ use FormSpamChecker\Data\RequestData;
  * the e-mail address), the finding is ignored unless `honeypot.autofill_guard`
  * is disabled. The dynamic variant lives in DynamicHoneypotCheck.
  *
- * The checked names are `honeypot.fields` (rendered when the dynamic honeypot
- * is off) plus the legacy server-only traps `honeypot.traps` (`website`).
+ * The checked names are the configured static honeypots
+ * (`behavioral.honeypot.static`, falling back to `honeypot.fields`) plus the
+ * legacy server-only traps `honeypot.traps` (`website`).
  */
 final readonly class HoneypotCheck implements SpamCheckInterface
 {
     public function __construct(private Config $config) {}
 
+    #[Override]
     public function name(): string
     {
         return 'honeypot';
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
+    #[Override]
     public function check(RequestData $data): CheckOutcome
     {
         if (!$this->config->bool('honeypot.enabled', true)) {
@@ -38,13 +46,7 @@ final readonly class HoneypotCheck implements SpamCheckInterface
         }
 
         $honeypot = new Honeypot($this->config);
-        $names = [];
-
-        foreach ([...$this->config->array('honeypot.fields', []), ...$honeypot->trapFields()] as $field) {
-            if (\is_string($field) && $field !== '' && !\in_array($field, $names, true)) {
-                $names[] = $field;
-            }
-        }
+        $names = $honeypot->checkedStaticFields();
 
         $filled = [];
         $ignored = [];

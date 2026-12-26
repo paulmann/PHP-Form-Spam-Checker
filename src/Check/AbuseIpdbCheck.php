@@ -14,7 +14,9 @@ use FormSpamChecker\Http\HttpClientInterface;
 use FormSpamChecker\Http\HttpRequest;
 use FormSpamChecker\Http\HttpResponse;
 use FormSpamChecker\Log\LoggerInterface;
+use InvalidArgumentException;
 use JsonException;
+use Override;
 
 /**
  * IP reputation through the AbuseIPDB v2 `check` endpoint.
@@ -53,11 +55,16 @@ final readonly class AbuseIpdbCheck implements SpamCheckInterface
         private Config $config,
     ) {}
 
+    #[Override]
     public function name(): string
     {
         return 'abuseipdb';
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
+    #[Override]
     public function check(RequestData $data): CheckOutcome
     {
         $check = $this->name();
@@ -159,22 +166,31 @@ final readonly class AbuseIpdbCheck implements SpamCheckInterface
         );
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
     private function handleSuccess(string $ip, HttpResponse $response): CheckOutcome
     {
+        /** @var mixed $payload */
         $payload = $this->decodePayload($response->body);
+        /** @var array<array-key, mixed>|null $block */
         $block = \is_array($payload) && isset($payload['data']) && \is_array($payload['data']) ? $payload['data'] : null;
-        $score = $block === null ? null : ($block['abuseConfidenceScore'] ?? null);
+        /** @var mixed $score */
+        $score = \is_array($block) ? ($block['abuseConfidenceScore'] ?? null) : null;
 
-        if ($block === null || !\is_int($score)) {
+        if (!\is_array($block) || !\is_int($score)) {
             return $this->failureOutcome($ip, 'malformed AbuseIPDB response');
         }
 
         $threshold = $this->config->int('abuseipdb.threshold', 90);
 
+        /** @var array<string, mixed> $evidence */
         $evidence = ['ip' => $ip, 'score' => $score, 'threshold' => $threshold];
         foreach (['totalReports', 'countryCode', 'countryName', 'lastReportedAt'] as $key) {
             if (\array_key_exists($key, $block)) {
-                $evidence[$key] = $block[$key];
+                /** @var mixed $blockValue */
+                $blockValue = $block[$key];
+                $evidence = array_replace($evidence, [$key => $blockValue]);
             }
         }
 
@@ -203,11 +219,14 @@ final readonly class AbuseIpdbCheck implements SpamCheckInterface
             'score' => $outcome->score,
             'reason' => $outcome->reason,
             'evidence' => $outcome->evidence,
-        ], $this->config->int('abuseipdb.cache_ttl', 21600));
+        ], max(1, $this->config->int('abuseipdb.cache_ttl', 21600)));
 
         return $outcome;
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
     private function handleRateLimited(string $ip, int $now, HttpResponse $response): CheckOutcome
     {
         // The server answered, so the transport is healthy even though we are over quota.
@@ -233,6 +252,9 @@ final readonly class AbuseIpdbCheck implements SpamCheckInterface
         );
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
     private function onTransportFailure(string $ip, int $now, string $reason): CheckOutcome
     {
         $this->recordFailure($now);
@@ -240,6 +262,9 @@ final readonly class AbuseIpdbCheck implements SpamCheckInterface
         return $this->failureOutcome($ip, $reason);
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
     private function failureOutcome(string $ip, string $reason): CheckOutcome
     {
         $this->logger->error('AbuseIPDB lookup failed', ['ip' => $ip, 'reason' => $reason]);
@@ -281,13 +306,16 @@ final readonly class AbuseIpdbCheck implements SpamCheckInterface
      */
     private function circuitState(): array
     {
+        /** @var mixed $cached */
         $cached = $this->cache->get(self::CIRCUIT_KEY);
 
         if (!\is_array($cached)) {
             return ['failures' => 0, 'open_until' => 0];
         }
 
+        /** @var mixed $failures */
         $failures = $cached['failures'] ?? 0;
+        /** @var mixed $openUntil */
         $openUntil = $cached['open_until'] ?? 0;
 
         return [
@@ -298,6 +326,7 @@ final readonly class AbuseIpdbCheck implements SpamCheckInterface
 
     private function rateLimitedUntil(): int
     {
+        /** @var mixed $until */
         $until = $this->cache->get(self::RATE_LIMIT_KEY);
 
         return \is_int($until) ? $until : 0;
@@ -361,15 +390,22 @@ final readonly class AbuseIpdbCheck implements SpamCheckInterface
         }
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
     private function cachedOutcome(mixed $cached): ?CheckOutcome
     {
         if (!\is_array($cached)) {
             return null;
         }
 
+        /** @var mixed $status */
         $status = $cached['status'] ?? null;
+        /** @var mixed $score */
         $score = $cached['score'] ?? null;
+        /** @var mixed $reason */
         $reason = $cached['reason'] ?? null;
+        /** @var mixed $evidence */
         $evidence = $cached['evidence'] ?? [];
 
         if (!\is_string($status) || !\is_int($score) || !\is_string($reason)) {
@@ -393,9 +429,11 @@ final readonly class AbuseIpdbCheck implements SpamCheckInterface
             return [];
         }
 
+        /** @var array<string, mixed> $normalized */
         $normalized = [];
+        /** @var mixed $value */
         foreach ($evidence as $key => $value) {
-            $normalized[(string) $key] = $value;
+            $normalized = array_replace($normalized, [(string) $key => $value]);
         }
 
         return $normalized;

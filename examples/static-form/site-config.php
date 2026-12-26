@@ -35,6 +35,7 @@ return [
         ],
         'rejected' => [
             'enabled' => true,
+            'store_payload' => false, // demo: metadata only, no PII on disk
             'path' => sys_get_temp_dir() . '/php-form-spam-checker-static-example/rejected/static.example',
         ],
         // The static page has no signed token: time_trap would only fail.
@@ -50,9 +51,9 @@ return [
             'fields' => ['_fs_contact_hp'], // fixed hidden field in index.html; not website (autofill magnet)
             'score' => 100,
         ],
-        // Technical hidden fields are not user text. page_url is also dropped
-        // from the link check only — a global exclude would hide it from every
-        // check (and from the security checks too).
+        // Technical hidden fields are not user text. page_url is dropped from
+        // the link check only; SQLi/XSS checks intentionally scan every field
+        // and ignore fields.exclude (since 2.6.1).
         'fields' => [
             'exclude' => ['_fs_contact_hp', 'consent'],
         ],
@@ -77,6 +78,9 @@ return [
             // 'exclude' => ['email', 'phone', 'topic', 'page_url'],
             // 'mixed_script' => ['enabled' => true, 'fields' => ['name', 'message']],
         ],
+        // Note: the demo handler boots FormGuard directly; the WAF runs only
+        // through integrations/guard.php, integrations/waf.php or
+        // integrations/auto-prepend.php in front of the handler.
         'waf' => [
             'enabled' => true,
             'mode' => 'block',

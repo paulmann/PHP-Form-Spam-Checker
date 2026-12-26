@@ -7,6 +7,7 @@ namespace FormSpamChecker\Waf\Rules;
 use FormSpamChecker\Waf\AbstractRule;
 use FormSpamChecker\Waf\WafFinding;
 use FormSpamChecker\Waf\WafRequest;
+use Override;
 
 /**
  * Directory traversal and local file inclusion probes.
@@ -30,6 +31,7 @@ final class PathTraversalRule extends AbstractRule
     /** @var list<string> */
     private const array TRAVERSAL_PATTERNS = [
         '/(?:^|[\/\\\\])\.\.(?:[\/\\\\]|$)/',
+        '/(?:^|[^.\w])\.\.[\/\\\\]/',
         '/\.{3,}[\/\\\\]/',
     ];
 
@@ -41,16 +43,19 @@ final class PathTraversalRule extends AbstractRule
         '/\b(?:boot|system)\.ini\b/i',
     ];
 
+    #[Override]
     public function name(): string
     {
         return 'path_traversal';
     }
 
+    #[Override]
     protected function defaultEnabled(): bool
     {
         return true;
     }
 
+    #[Override]
     protected function check(WafRequest $request): ?WafFinding
     {
         $traversal = $this->patternList('patterns', self::TRAVERSAL_PATTERNS);

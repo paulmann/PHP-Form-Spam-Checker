@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace FormSpamChecker\Integration;
 
 use RuntimeException;
+use Throwable;
 
 /**
  * Per-site configuration lookup shared by FormGuard, WafGuard and
@@ -28,7 +29,7 @@ final class SiteConfig
      * PHP-FPM worker the file is parsed once and a changed file is picked up
      * without a restart.
      *
-     * @var array<string, array{mtime: int, data: mixed}>
+     * @var array<string, array{mtime: int, size: int|false, data: mixed}>
      */
     private static array $cache = [];
 
@@ -37,9 +38,12 @@ final class SiteConfig
      */
     private static array $warned = [];
 
+    private static int $warnedWindow = 0;
+
     /**
      * Locate the configuration file for a host.
      *
+     * @throws RuntimeException
      * @return array{file: string, source: string, raw: mixed}|null null when
      *                                                              neither a site file nor default.php exists
      */
@@ -93,22 +97,27 @@ final class SiteConfig
      */
     public static function load(string $file): mixed
     {
+        clearstatcache(true, $file);
         $mtime = @filemtime($file);
+        $size = @filesize($file);
 
         if ($mtime === false) {
-            throw new RuntimeException('configuration file is not readable');
+            throw new RuntimeException(\sprintf('configuration file is not readable: %s', $file));
         }
 
         $cached = self::$cache[$file] ?? null;
 
-        if (\is_array($cached) && $cached['mtime'] === $mtime) {
+        if (\is_array($cached) && $cached['mtime'] === $mtime && $cached['size'] === $size) {
             return $cached['data'];
         }
 
-        /** @psalm-suppress UnresolvableInclude */
+        /**
+         * @var mixed $data
+         * @psalm-suppress UnresolvableInclude
+         */
         $data = require $file;
 
-        self::$cache[$file] = ['mtime' => $mtime, 'data' => $data];
+        self::$cache[$file] = ['mtime' => $mtime, 'size' => $size, 'data' => $data];
 
         return $data;
     }
@@ -198,6 +207,17 @@ final class SiteConfig
 
     private static function warnInvalidHost(string $host): void
     {
+        $now = time();
+
+        if (self::$warnedWindow === 0 || $now - self::$warnedWindow >= 60) {
+            self::$warned = [];
+            self::$warnedWindow = $now;
+        }
+
+        if (\count(self::$warned) >= 100) {
+            return;
+        }
+
         $key = hash('sha256', $host);
 
         if (isset(self::$warned[$key])) {
@@ -244,7 +264,7 @@ final class SiteConfig
 
             try {
                 $raw = self::load($file);
-            } catch (RuntimeException) {
+            } catch (Throwable) {
                 continue;
             }
 
@@ -296,6 +316,7 @@ final class SiteConfig
 
         $result = [];
 
+        /** @var mixed $item */
         foreach ($value as $item) {
             if (\is_string($item) && trim($item) !== '') {
                 $result[] = $item;

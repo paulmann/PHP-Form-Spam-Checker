@@ -10,6 +10,7 @@ namespace FormSpamChecker\Data;
  * `HAM` with a positive score is how a check expresses "suspicious": the score
  * is added to the submission total and the thresholds decide. `SPAM` is a hard
  * verdict that blocks the submission regardless of the numeric total.
+ * @psalm-api
  */
 enum CheckStatus: string
 {

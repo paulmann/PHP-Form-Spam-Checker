@@ -26,6 +26,7 @@ use Throwable;
  *   php bin/spam-check --json='{"fields":{"email":"a@b.c"}}'
  *
  * Exit codes: 0 clean, 1 suspicious, 2 spam, 3 error.
+ * @psalm-api
  */
 final class CheckCommand
 {
@@ -43,6 +44,7 @@ final class CheckCommand
      *
      * @param Closure(string): void|null $out
      * @param Closure(string): void|null $err
+     * @param (Closure(): string)|null   $in
      */
     public function __construct(?Closure $out = null, ?Closure $err = null, ?Closure $in = null)
     {
@@ -110,24 +112,32 @@ final class CheckCommand
     }
 
     /**
-     * @param array<string, mixed> $payload
+     * @param  array<string, mixed>     $payload
+     * @throws InvalidArgumentException
      */
     public function requestFromPayload(array $payload, string $formId): RequestData
     {
         $fields = [];
+        /** @var mixed $rawFields */
         $rawFields = $payload['fields'] ?? null;
         if (\is_array($rawFields)) {
+            /** @var mixed $value */
             foreach ($rawFields as $name => $value) {
                 if (\is_string($name)) {
-                    $fields[$name] = $value;
+                    $fields = array_replace($fields, [$name => $value]);
                 }
             }
         } else {
+            if (\array_key_exists('fields', $payload)) {
+                throw new InvalidArgumentException('Payload "fields" must be a JSON object.');
+            }
+
+            /** @var mixed $value */
             foreach ($payload as $key => $value) {
-                if (\in_array($key, ['form', 'context'], true)) {
+                if (\in_array($key, ['form', 'context', 'body'], true)) {
                     continue;
                 }
-                $fields[$key] = $value;
+                $fields = array_replace($fields, [$key => $value]);
             }
         }
 
@@ -139,6 +149,7 @@ final class CheckCommand
 
         $headers = [];
         if (isset($context['headers']) && \is_array($context['headers'])) {
+            /** @var mixed $value */
             foreach ($context['headers'] as $name => $value) {
                 if (\is_string($name) && \is_string($value)) {
                     $headers[strtolower($name)] = $value;
@@ -146,6 +157,7 @@ final class CheckCommand
             }
         }
 
+        /** @var mixed $userAgent */
         $userAgent = $context['userAgent'] ?? $context['user_agent'] ?? $context['ua'] ?? '';
         if (!\is_string($userAgent)) {
             $userAgent = '';
@@ -154,6 +166,7 @@ final class CheckCommand
             $headers['user-agent'] = $userAgent;
         }
 
+        /** @var mixed $referer */
         $referer = $context['referer'] ?? '';
         if (!\is_string($referer)) {
             $referer = '';
@@ -162,26 +175,31 @@ final class CheckCommand
             $headers['referer'] = $referer;
         }
 
+        /** @var mixed $now */
         $now = $context['now'] ?? null;
         if (\is_string($now) && ctype_digit($now)) {
             $now = (int) $now;
         }
 
+        /** @var mixed $ip */
         $ip = $context['ip'] ?? '';
         if (!\is_string($ip)) {
             $ip = '';
         }
 
+        /** @var mixed $method */
         $method = $context['method'] ?? 'POST';
         if (!\is_string($method) || $method === '') {
             $method = 'POST';
         }
 
+        /** @var mixed $uri */
         $uri = $context['page'] ?? $context['uri'] ?? '';
         if (!\is_string($uri)) {
             $uri = '';
         }
 
+        /** @var mixed $body */
         $body = $payload['body'] ?? '';
         if (!\is_string($body)) {
             $body = '';
@@ -201,6 +219,7 @@ final class CheckCommand
 
     /**
      * @param  list<string>               $args
+     * @throws InvalidArgumentException
      * @return array<string, string|bool>
      */
     private function parse(array $args): array
@@ -250,30 +269,31 @@ final class CheckCommand
     }
 
     /**
-     * @param array<string, string|bool> $options
+     * @param  array<string, string|bool> $options
+     * @throws InvalidArgumentException
      */
     private function readPayload(array $options): string
     {
         foreach (['json', 'base64', 'positional'] as $source) {
-            if (isset($options[$source]) && \is_string($options[$source])) {
+            $raw = $options[$source] ?? null;
+            if (\is_string($raw)) {
                 if ($source === 'json') {
-                    return $options[$source];
+                    return $raw;
                 }
 
-                $decoded = base64_decode($options[$source], true);
+                $decoded = base64_decode($raw, true);
                 if ($decoded === false) {
-                    throw new InvalidArgumentException(\sprintf('Payload in "--%s" is not valid base64.', $source));
+                    $label = $source === 'positional' ? 'the BASE64_PAYLOAD argument' : '--' . $source;
+
+                    throw new InvalidArgumentException(\sprintf('Payload in %s is not valid base64.', $label));
                 }
 
                 return $decoded;
             }
         }
 
-        if (($options['stdin'] ?? false) === true || stream_isatty(STDIN) === false) {
+        if (($options['stdin'] ?? false) === true || self::pipedStdinHasData()) {
             $stdin = ($this->in)();
-            if (!\is_string($stdin)) {
-                $stdin = '';
-            }
             if (trim($stdin) !== '') {
                 return $stdin;
             }
@@ -283,6 +303,26 @@ final class CheckCommand
     }
 
     /**
+     * Piped STDIN is read automatically only when bytes are already waiting:
+     * an inherited open pipe with no data must not block forever.
+     */
+    private static function pipedStdinHasData(): bool
+    {
+        if (!\defined('STDIN') || stream_isatty(STDIN)) {
+            return false;
+        }
+
+        $read = [STDIN];
+        $write = [];
+        $except = [];
+        $ready = @stream_select($read, $write, $except, 0, 0);
+
+        // stream_select() cannot inspect pipes on Windows: fall back to reading.
+        return $ready === false || $ready > 0;
+    }
+
+    /**
+     * @throws InvalidArgumentException
      * @return array<string, mixed>
      */
     private function decode(string $raw): array
@@ -293,6 +333,7 @@ final class CheckCommand
         }
 
         try {
+            /** @var mixed $data */
             $data = json_decode($raw, true, 64, JSON_THROW_ON_ERROR);
         } catch (JsonException $exception) {
             throw new InvalidArgumentException('Payload is not valid JSON: ' . $exception->getMessage());
@@ -302,10 +343,16 @@ final class CheckCommand
             throw new InvalidArgumentException('Payload must be a JSON object.');
         }
 
+        if ($data !== [] && array_is_list($data)) {
+            throw new InvalidArgumentException('Payload must be a JSON object.');
+        }
+
+        /** @var array<string, mixed> $payload */
         $payload = [];
+        /** @var mixed $value */
         foreach ($data as $key => $value) {
             if (\is_string($key)) {
-                $payload[$key] = $value;
+                $payload = array_replace($payload, [$key => $value]);
             }
         }
 
@@ -317,7 +364,9 @@ final class CheckCommand
      */
     private function emit(array $payload): void
     {
-        ($this->out)(json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . PHP_EOL);
+        $json = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+
+        ($this->out)(($json === false ? '{"status":"error","score":0,"reasons":["result encoding failed"]}' : $json) . PHP_EOL);
     }
 
     public static function usage(): string

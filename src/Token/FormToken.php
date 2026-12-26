@@ -23,6 +23,9 @@ final class FormToken
 {
     private const VERSION = 1;
 
+    /**
+     * @throws \FormSpamChecker\Exception\InvalidConfigException
+     */
     public function __construct(private readonly string $secret)
     {
         if (mb_strlen($secret) < 16) {
@@ -51,7 +54,7 @@ final class FormToken
      */
     public function verify(string $token, string $formId): ?int
     {
-        $parts = explode('.', $token);
+        $parts = explode('.', $token, 3);
 
         if (\count($parts) !== 2) {
             return null;
@@ -84,15 +87,20 @@ final class FormToken
             return null;
         }
 
-        if (!\is_string($data['f'] ?? null) || !\is_int($data['t'] ?? null)) {
+        /** @var mixed $form */
+        $form = $data['f'] ?? null;
+        /** @var mixed $issuedAt */
+        $issuedAt = $data['t'] ?? null;
+
+        if (!\is_string($form) || !\is_int($issuedAt)) {
             return null;
         }
 
-        if (!hash_equals($formId, $data['f'])) {
+        if (!hash_equals($formId, $form)) {
             return null;
         }
 
-        return $data['t'];
+        return $issuedAt;
     }
 
     private function sign(string $encodedPayload): string

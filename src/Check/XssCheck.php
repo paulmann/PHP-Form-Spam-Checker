@@ -6,10 +6,11 @@ namespace FormSpamChecker\Check;
 
 use FormSpamChecker\Config;
 use FormSpamChecker\Data\CheckOutcome;
-use FormSpamChecker\Data\CheckStatus;
 use FormSpamChecker\Data\RequestData;
 use FormSpamChecker\Support\Patterns;
 use FormSpamChecker\Support\TextNormalizer;
+use InvalidArgumentException;
+use Override;
 
 /**
  * XSS signatures: executable markup and JavaScript URIs are hard Spam; encoded
@@ -19,11 +20,16 @@ final readonly class XssCheck implements SpamCheckInterface
 {
     public function __construct(private Config $config) {}
 
+    #[Override]
     public function name(): string
     {
         return 'xss';
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
+    #[Override]
     public function check(RequestData $data): CheckOutcome
     {
         if (!$this->config->bool('xss.enabled', true)) {
@@ -31,6 +37,7 @@ final readonly class XssCheck implements SpamCheckInterface
         }
 
         $exclude = [];
+        /** @var mixed $field */
         foreach ($this->config->array('xss.exclude', []) as $field) {
             if (\is_string($field) && $field !== '') {
                 $exclude[] = $field;
@@ -45,18 +52,19 @@ final readonly class XssCheck implements SpamCheckInterface
 
         $variants = TextNormalizer::urlVariants($text);
         $pregFailed = false;
+        $spamScore = max(1, min(100, $this->config->int('xss.spam_score', 100)));
+        $suspiciousScore = max(1, min(100, $this->config->int('xss.suspicious_score', 45)));
 
         foreach (Patterns::xssStrongPatterns() as $pattern) {
             foreach ($variants as $variant) {
                 $result = @preg_match($pattern, $variant, $matches);
 
                 if ($result === 1) {
-                    return new CheckOutcome(
+                    return CheckOutcome::spam(
                         $this->name(),
-                        CheckStatus::SPAM,
-                        $this->config->int('xss.spam_score', 100),
                         'XSS signature detected',
                         ['pattern' => $pattern, 'match' => mb_substr($matches[0] ?? '', 0, 120)],
+                        $spamScore,
                     );
                 }
 
@@ -73,7 +81,7 @@ final readonly class XssCheck implements SpamCheckInterface
                 if ($result === 1) {
                     return CheckOutcome::suspicious(
                         $this->name(),
-                        $this->config->int('xss.suspicious_score', 45),
+                        $suspiciousScore,
                         'possible encoded XSS payload',
                         ['pattern' => $pattern, 'match' => mb_substr($matches[0] ?? '', 0, 120)],
                     );
@@ -88,7 +96,7 @@ final readonly class XssCheck implements SpamCheckInterface
         if ($pregFailed) {
             return CheckOutcome::suspicious(
                 $this->name(),
-                $this->config->int('xss.suspicious_score', 45),
+                $suspiciousScore,
                 'regex evaluation failed; input cannot be cleared',
             );
         }

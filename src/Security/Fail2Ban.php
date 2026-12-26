@@ -17,11 +17,12 @@ use FormSpamChecker\Log\LoggerInterface;
  *
  * The matching filter is:
  *
- *     failregex = ^PHPFSC BAN ip=<HOST> .*$
+ *     failregex = ^\S+ PHPFSC BAN ip=<HOST> .*$
  *
  * Writing is best-effort and fail-open: a broken log path must never break the
  * form. Lines are appended with LOCK_EX so concurrent PHP-FPM workers cannot
  * interleave bytes inside a line.
+ * @psalm-api
  */
 final class Fail2Ban
 {
@@ -76,7 +77,9 @@ final class Fail2Ban
         }
 
         try {
-            if (!flock($handle, LOCK_EX)) {
+            if (!flock($handle, LOCK_EX | LOCK_NB)) {
+                $this->logger->error('fail2ban: cannot lock {path}', ['path' => $this->logPath]);
+
                 return false;
             }
 
@@ -84,7 +87,13 @@ final class Fail2Ban
             flock($handle, LOCK_UN);
             @chmod($this->logPath, 0640);
 
-            return $written !== false && $written > 0;
+            if ($written !== \strlen($line)) {
+                $this->logger->error('fail2ban: short write to {path}', ['path' => $this->logPath]);
+
+                return false;
+            }
+
+            return true;
         } finally {
             fclose($handle);
         }

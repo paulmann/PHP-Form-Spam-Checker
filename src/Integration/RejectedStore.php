@@ -38,6 +38,7 @@ use Throwable;
  * so lexicographic order is chronological order. Every public method is
  * fail-open: a registry problem is logged best-effort and never blocks or
  * breaks the form handler.
+ * @psalm-api
  */
 final class RejectedStore
 {
@@ -220,10 +221,18 @@ final class RejectedStore
      */
     public function listRecords(array $filters = []): array
     {
-        $status = \is_string($filters['status'] ?? null) ? $filters['status'] : '';
-        $form = \is_string($filters['form'] ?? null) ? $filters['form'] : '';
-        $since = \is_int($filters['since'] ?? null) ? $filters['since'] : 0;
-        $limit = \is_int($filters['limit'] ?? null) ? max(0, $filters['limit']) : 200;
+        /** @var mixed $statusValue */
+        $statusValue = $filters['status'] ?? null;
+        $status = \is_string($statusValue) ? $statusValue : '';
+        /** @var mixed $formValue */
+        $formValue = $filters['form'] ?? null;
+        $form = \is_string($formValue) ? $formValue : '';
+        /** @var mixed $sinceValue */
+        $sinceValue = $filters['since'] ?? null;
+        $since = \is_int($sinceValue) ? $sinceValue : 0;
+        /** @var mixed $limitValue */
+        $limitValue = $filters['limit'] ?? null;
+        $limit = \is_int($limitValue) ? max(0, $limitValue) : 200;
 
         $files = $this->recordFiles();
 
@@ -256,7 +265,9 @@ final class RejectedStore
             }
 
             if ($since > 0) {
-                $created = \is_int($record['ts_epoch'] ?? null) ? $record['ts_epoch'] : 0;
+                /** @var mixed $createdValue */
+                $createdValue = $record['ts_epoch'] ?? null;
+                $created = \is_int($createdValue) ? $createdValue : 0;
 
                 if ($created < $since) {
                     continue;
@@ -316,14 +327,18 @@ final class RejectedStore
      */
     public function effectiveStatus(array $record, ?int $now = null): string
     {
-        $status = \is_string($record['status'] ?? null) ? $record['status'] : self::STATUS_NEW;
+        /** @var mixed $statusValue */
+        $statusValue = $record['status'] ?? null;
+        $status = \is_string($statusValue) ? $statusValue : self::STATUS_NEW;
 
         if ($status !== self::STATUS_NEW) {
             return $status;
         }
 
         $days = $this->retentionDays();
-        $created = \is_int($record['ts_epoch'] ?? null) ? $record['ts_epoch'] : 0;
+        /** @var mixed $createdValue */
+        $createdValue = $record['ts_epoch'] ?? null;
+        $created = \is_int($createdValue) ? $createdValue : 0;
 
         if ($days > 0 && $created > 0 && ($now ?? time()) - $created > $days * 86400) {
             return self::STATUS_EXPIRED;
@@ -366,13 +381,10 @@ final class RejectedStore
         $deleted = [];
 
         foreach ($this->purgeCandidates($olderThanDays, $now) as $id) {
-            if (!self::isValidId($id)) {
-                continue;
-            }
-
             $file = $this->directory() . DIRECTORY_SEPARATOR . $id . self::RECORD_SUFFIX;
 
             if (@unlink($file)) {
+                $this->removeStoredFiles($id, $this->directory());
                 $deleted[] = $id;
             }
         }
@@ -390,43 +402,60 @@ final class RejectedStore
     public static function maskRecord(array $record): array
     {
         $masked = $record;
-        $client = \is_array($masked['client'] ?? null) ? $masked['client'] : [];
+        /** @var mixed $clientData */
+        $clientData = $masked['client'] ?? null;
+        $client = \is_array($clientData) ? $clientData : [];
         $masked['client'] = [
-            'ip' => self::maskIp(\is_string($client['ip'] ?? null) ? $client['ip'] : ''),
-            'user_agent' => self::hidden(\is_string($client['user_agent'] ?? null) ? $client['user_agent'] : ''),
-            'referer' => self::hidden(\is_string($client['referer'] ?? null) ? $client['referer'] : ''),
-            'origin' => self::hidden(\is_string($client['origin'] ?? null) ? $client['origin'] : ''),
-            'accept_language' => \is_string($client['accept_language'] ?? null) ? $client['accept_language'] : '',
+            'ip' => self::maskIp(self::stringValue($client['ip'] ?? null)),
+            'user_agent' => self::hidden(self::stringValue($client['user_agent'] ?? null)),
+            'referer' => self::hidden(self::stringValue($client['referer'] ?? null)),
+            'origin' => self::hidden(self::stringValue($client['origin'] ?? null)),
+            'accept_language' => self::stringValue($client['accept_language'] ?? null),
         ];
 
-        $request = \is_array($masked['request'] ?? null) ? $masked['request'] : [];
-        $request['url'] = self::maskUrl(\is_string($request['url'] ?? null) ? $request['url'] : '');
-        $headers = \is_array($request['headers'] ?? null) ? $request['headers'] : [];
+        /** @var mixed $requestData */
+        $requestData = $masked['request'] ?? null;
+        $request = \is_array($requestData) ? $requestData : [];
+        $request['url'] = self::maskUrl(self::stringValue($request['url'] ?? null));
+        /** @var mixed $headersData */
+        $headersData = $request['headers'] ?? null;
+        $headers = \is_array($headersData) ? $headersData : [];
         $maskedHeaders = [];
+        /** @var mixed $value */
         foreach ($headers as $name => $value) {
             $lower = \is_string($name) ? strtolower($name) : '';
             $isPlain = \in_array($lower, ['host', 'content-type'], true);
-            $maskedHeaders[$name] = $isPlain || !\is_string($value) ? $value : self::hidden($value);
+            $maskedHeaders = array_replace($maskedHeaders, [
+                $name => $isPlain || !\is_string($value) ? $value : self::hidden($value),
+            ]);
         }
         $request['headers'] = $maskedHeaders;
         $masked['request'] = $request;
 
-        $payload = \is_array($masked['payload'] ?? null) ? $masked['payload'] : [];
-        $fields = \is_array($payload['fields'] ?? null) ? self::stringKeyed($payload['fields']) : [];
+        /** @var mixed $payloadData */
+        $payloadData = $masked['payload'] ?? null;
+        $payload = \is_array($payloadData) ? $payloadData : [];
+        /** @var mixed $fieldsData */
+        $fieldsData = $payload['fields'] ?? null;
+        $fields = \is_array($fieldsData) ? self::stringKeyed($fieldsData) : [];
         $maskedFields = [];
+        /** @var mixed $value */
         foreach ($fields as $name => $value) {
-            $maskedFields[$name] = self::maskValue($value);
+            $maskedFields = array_replace($maskedFields, [$name => self::maskValue($value)]);
         }
         $payload['fields'] = $maskedFields;
-        $payload['body'] = self::hidden(\is_string($payload['body'] ?? null) ? $payload['body'] : '');
-        $files = \is_array($payload['files'] ?? null) ? $payload['files'] : [];
+        $payload['body'] = self::hidden(self::stringValue($payload['body'] ?? null));
+        /** @var mixed $filesData */
+        $filesData = $payload['files'] ?? null;
+        $files = \is_array($filesData) ? $filesData : [];
         $maskedFiles = [];
+        /** @var mixed $file */
         foreach ($files as $file) {
             if (!\is_array($file)) {
                 continue;
             }
             $entry = $file;
-            $entry['name'] = self::hidden(\is_string($file['name'] ?? null) ? $file['name'] : '');
+            $entry['name'] = self::hidden(self::stringValue($file['name'] ?? null));
             unset($entry['stored_path']);
             $maskedFiles[] = $entry;
         }
@@ -448,9 +477,15 @@ final class RejectedStore
     {
         $fields = self::recordFields($record);
         $personal = self::identifyPersonalData($fields);
-        $client = \is_array($record['client'] ?? null) ? $record['client'] : [];
-        $verdict = \is_array($record['verdict'] ?? null) ? $record['verdict'] : [];
-        $score = \is_int($verdict['score'] ?? null) ? $verdict['score'] : 0;
+        /** @var mixed $clientData */
+        $clientData = $record['client'] ?? null;
+        $client = \is_array($clientData) ? $clientData : [];
+        /** @var mixed $verdictData */
+        $verdictData = $record['verdict'] ?? null;
+        $verdict = \is_array($verdictData) ? $verdictData : [];
+        /** @var mixed $scoreValue */
+        $scoreValue = $verdict['score'] ?? null;
+        $score = \is_int($scoreValue) ? $scoreValue : 0;
 
         return [
             'id' => \is_string($record['id'] ?? null) ? $record['id'] : '',
@@ -467,7 +502,7 @@ final class RejectedStore
             'has_email' => $personal['has_email'],
             'has_phone' => $personal['has_phone'],
             'fields' => \count($fields),
-            'client_ip' => self::maskIp(\is_string($client['ip'] ?? null) ? $client['ip'] : ''),
+            'client_ip' => self::maskIp(self::stringValue($client['ip'] ?? null)),
         ];
     }
 
@@ -510,16 +545,21 @@ final class RejectedStore
      */
     public static function firstReason(array $record): string
     {
-        $verdict = \is_array($record['verdict'] ?? null) ? $record['verdict'] : [];
-        $reasons = \is_array($verdict['reasons'] ?? null) ? $verdict['reasons'] : [];
+        /** @var mixed $verdictData */
+        $verdictData = $record['verdict'] ?? null;
+        $verdict = \is_array($verdictData) ? $verdictData : [];
+        /** @var mixed $reasonsData */
+        $reasonsData = $verdict['reasons'] ?? null;
+        $reasons = \is_array($reasonsData) ? $reasonsData : [];
 
+        /** @var mixed $reason */
         foreach ($reasons as $reason) {
             if (\is_string($reason) && $reason !== '') {
                 return $reason;
             }
         }
 
-        return \is_string($record['reason'] ?? null) ? $record['reason'] : '';
+        return self::stringValue($record['reason'] ?? null);
     }
 
     /**
@@ -530,10 +570,15 @@ final class RejectedStore
      */
     public static function reasons(array $record): array
     {
-        $verdict = \is_array($record['verdict'] ?? null) ? $record['verdict'] : [];
-        $reasons = \is_array($verdict['reasons'] ?? null) ? $verdict['reasons'] : [];
+        /** @var mixed $verdictData */
+        $verdictData = $record['verdict'] ?? null;
+        $verdict = \is_array($verdictData) ? $verdictData : [];
+        /** @var mixed $reasonsData */
+        $reasonsData = $verdict['reasons'] ?? null;
+        $reasons = \is_array($reasonsData) ? $reasonsData : [];
         $result = [];
 
+        /** @var mixed $reason */
         foreach ($reasons as $reason) {
             if (\is_string($reason) && $reason !== '') {
                 $result[] = $reason;
@@ -639,6 +684,17 @@ final class RejectedStore
             return null;
         }
 
+        /** @var mixed $fittedPayloadValue */
+        $fittedPayloadValue = $fitted['payload'] ?? null;
+        $fittedPayload = \is_array($fittedPayloadValue) ? $fittedPayloadValue : [];
+        /** @var mixed $fittedFilesValue */
+        $fittedFilesValue = $fittedPayload['files'] ?? null;
+        $fittedFiles = \is_array($fittedFilesValue) ? $fittedFilesValue : [];
+        if ($fittedFiles === []) {
+            // The minimal fallback dropped payload.files: do not keep orphan uploads.
+            $this->removeStoredFiles($id, $directory);
+        }
+
         if (!$this->writeRecord($record['id'], $fitted, $directory)) {
             $this->removeStoredFiles($id, $directory);
 
@@ -661,6 +717,7 @@ final class RejectedStore
         $body = $request->body;
         $bodyBytes = \strlen($body);
         $bodyEncoding = 'utf-8';
+        $bodySha256 = $bodyBytes > 0 ? hash('sha256', $body) : '';
 
         if ($body !== '' && !mb_check_encoding($body, 'UTF-8')) {
             $body = base64_encode($body);
@@ -676,7 +733,7 @@ final class RejectedStore
             'body' => $body,
             'body_encoding' => $bodyEncoding,
             'body_bytes' => $bodyBytes,
-            'body_sha256' => $bodyBytes > 0 ? hash('sha256', $body) : '',
+            'body_sha256' => $bodySha256,
             'fields' => $fields,
             'files' => $fileRecords,
         ];
@@ -798,6 +855,7 @@ final class RejectedStore
 
             $segment = \is_string($field) ? $field : (string) $field;
             $path = $prefix === '' ? $segment : $prefix . '[' . $segment . ']';
+            /** @var mixed $name */
             $name = $entry['name'] ?? null;
 
             if (\is_array($name)) {
@@ -807,8 +865,11 @@ final class RejectedStore
                     $nestedEntry = [];
 
                     foreach (['name', 'type', 'tmp_name', 'error', 'size'] as $key) {
+                        /** @var mixed $values */
                         $values = $entry[$key] ?? [];
-                        $nestedEntry[$key] = \is_array($values) ? ($values[$index] ?? null) : null;
+                        $nestedEntry = array_replace($nestedEntry, [
+                            $key => \is_array($values) ? ($values[$index] ?? null) : null,
+                        ]);
                     }
 
                     $nested[(string) $index] = $nestedEntry;
@@ -832,8 +893,8 @@ final class RejectedStore
     }
 
     /**
-     * @param  array<mixed>                                                                                                                                                                                            $server
-     * @return array{method: string, uri: string, path: string, query: array<string, mixed>, query_string: string, scheme: string, host: string, url: string, headers: array<string, string>, canonical_host?: string}
+     * @param  array<mixed>                                                                                                                                                                                                                          $server
+     * @return array{method: non-empty-string, uri: string, path: string, query: array<string, mixed>, query_string: string, scheme: string, host: string, url: non-empty-string, headers: array<string, string>, canonical_host?: non-empty-string}
      */
     private function buildRequestInfo(RequestData|WafRequest $request, array $server): array
     {
@@ -878,7 +939,7 @@ final class RejectedStore
             $path = $uri;
         }
 
-        return [
+        $result = [
             'method' => $method,
             'uri' => self::cleanString($uri, 8192),
             'path' => self::cleanString($path, 2048),
@@ -888,10 +949,13 @@ final class RejectedStore
             'host' => $clientHost,
             'url' => $host !== '' ? $scheme . '://' . $host . $uri : $uri,
             'headers' => $headers,
-            ...($canonicalHost !== '' && strcasecmp($canonicalHost, $clientHost) !== 0
-                ? ['canonical_host' => $canonicalHost]
-                : []),
         ];
+
+        if ($canonicalHost !== '' && strcasecmp($canonicalHost, $clientHost) !== 0) {
+            $result['canonical_host'] = $canonicalHost;
+        }
+
+        return $result;
     }
 
     /**
@@ -908,6 +972,7 @@ final class RejectedStore
     {
         $allowed = [];
 
+        /** @var mixed $entry */
         foreach ($this->config->array('rejected.allowed_hosts', []) as $entry) {
             if (\is_string($entry)) {
                 $normalised = strtolower(rtrim(trim($entry), '.'));
@@ -1013,9 +1078,15 @@ final class RejectedStore
         }
 
         $record['truncated'] = true;
-        $payload = \is_array($record['payload'] ?? null) ? self::stringKeyed($record['payload']) : [];
-        $body = \is_string($payload['body'] ?? null) ? $payload['body'] : '';
-        $fields = \is_array($payload['fields'] ?? null) ? self::stringKeyed($payload['fields']) : [];
+        /** @var mixed $payloadData */
+        $payloadData = $record['payload'] ?? null;
+        $payload = \is_array($payloadData) ? self::stringKeyed($payloadData) : [];
+        /** @var mixed $bodyValue */
+        $bodyValue = $payload['body'] ?? null;
+        $body = \is_string($bodyValue) ? $bodyValue : '';
+        /** @var mixed $fieldsData */
+        $fieldsData = $payload['fields'] ?? null;
+        $fields = \is_array($fieldsData) ? self::stringKeyed($fieldsData) : [];
 
         foreach ([null, 4096, 1024, 256, 0] as $bodyCap) {
             foreach ([null, 8192, 2048, 512, 128, 32, 0] as $fieldCap) {
@@ -1064,10 +1135,15 @@ final class RejectedStore
      */
     private function minimalRecord(array $record, int $maxBytes): ?array
     {
-        $verdict = \is_array($record['verdict'] ?? null) ? self::stringKeyed($record['verdict']) : [];
-        $reasons = \is_array($verdict['reasons'] ?? null) ? $verdict['reasons'] : [];
+        /** @var mixed $verdictData */
+        $verdictData = $record['verdict'] ?? null;
+        $verdict = \is_array($verdictData) ? self::stringKeyed($verdictData) : [];
+        /** @var mixed $reasonsData */
+        $reasonsData = $verdict['reasons'] ?? null;
+        $reasons = \is_array($reasonsData) ? $reasonsData : [];
         $firstReason = '';
 
+        /** @var mixed $reason */
         foreach ($reasons as $reason) {
             if (\is_string($reason) && $reason !== '') {
                 $firstReason = mb_strcut($reason, 0, 200);
@@ -1075,7 +1151,9 @@ final class RejectedStore
             }
         }
 
-        $request = \is_array($record['request'] ?? null) ? self::stringKeyed($record['request']) : [];
+        /** @var mixed $requestData */
+        $requestData = $record['request'] ?? null;
+        $request = \is_array($requestData) ? self::stringKeyed($requestData) : [];
 
         $minimal = $record;
         $minimal['truncated'] = true;
@@ -1104,16 +1182,18 @@ final class RejectedStore
             'origin' => '',
             'accept_language' => '',
         ];
+        /** @var mixed $requestHeaders */
+        $requestHeaders = $request['headers'] ?? null;
         $request['headers'] = array_intersect_key(
-            \is_array($request['headers'] ?? null) ? self::stringKeyed($request['headers']) : [],
+            \is_array($requestHeaders) ? self::stringKeyed($requestHeaders) : [],
             array_flip(['host', 'content-type']),
         );
-        $request['uri'] = mb_strcut(\is_string($request['uri'] ?? null) ? $request['uri'] : '', 0, 512);
-        $request['path'] = mb_strcut(\is_string($request['path'] ?? null) ? $request['path'] : '', 0, 512);
-        $request['url'] = mb_strcut(\is_string($request['url'] ?? null) ? $request['url'] : '', 0, 768);
+        $request['uri'] = mb_strcut(self::stringValue($request['uri'] ?? null), 0, 512);
+        $request['path'] = mb_strcut(self::stringValue($request['path'] ?? null), 0, 512);
+        $request['url'] = mb_strcut(self::stringValue($request['url'] ?? null), 0, 768);
         $request['query'] = [];
         $request['query_string'] = mb_strcut(
-            \is_string($request['query_string'] ?? null) ? $request['query_string'] : '',
+            self::stringValue($request['query_string'] ?? null),
             0,
             256,
         );
@@ -1141,6 +1221,7 @@ final class RejectedStore
 
         $result = [];
 
+        /** @var mixed $value */
         foreach ($fields as $name => $value) {
             $path = $prefix === '' ? $name : $prefix . '.' . $name;
 
@@ -1155,7 +1236,7 @@ final class RejectedStore
                 continue;
             }
 
-            $result[$name] = $value;
+            $result = array_replace($result, [$name => $value]);
         }
 
         return $result;
@@ -1169,9 +1250,10 @@ final class RejectedStore
     {
         $typed = [];
 
+        /** @var mixed $value */
         foreach ($values as $key => $value) {
             if (\is_string($key)) {
-                $typed[$key] = $value;
+                $typed = array_replace($typed, [$key => $value]);
             }
         }
 
@@ -1296,6 +1378,10 @@ final class RejectedStore
      */
     private function update(string $id, callable $mutator): bool
     {
+        if (!self::isValidId($id)) {
+            return false;
+        }
+
         $directory = $this->directory();
         $lockPath = $directory . DIRECTORY_SEPARATOR . $id . '.lock';
         $lock = @fopen($lockPath, 'c+b');
@@ -1319,6 +1405,7 @@ final class RejectedStore
         } finally {
             flock($lock, LOCK_UN);
             fclose($lock);
+            @unlink($lockPath);
         }
     }
 
@@ -1399,7 +1486,9 @@ final class RejectedStore
         sort($files, SORT_STRING);
 
         foreach (\array_slice($files, 0, $excess) as $file) {
-            @unlink($file);
+            if (@unlink($file)) {
+                $this->removeStoredFiles(basename($file, self::RECORD_SUFFIX), $directory);
+            }
         }
     }
 
@@ -1419,8 +1508,8 @@ final class RejectedStore
         foreach ($this->recordFiles($directory) as $file) {
             $mtime = @filemtime($file);
 
-            if ($mtime !== false && $mtime < $cutoff) {
-                @unlink($file);
+            if ($mtime !== false && $mtime < $cutoff && @unlink($file)) {
+                $this->removeStoredFiles(basename($file, self::RECORD_SUFFIX), $directory);
             }
         }
     }
@@ -1461,7 +1550,7 @@ final class RejectedStore
     {
         $now = microtime(true);
         $seconds = (int) $now;
-        $microseconds = (int) round(($now - $seconds) * 1_000_000);
+        $microseconds = (int) round(($now - (float) $seconds) * 1_000_000.0);
 
         if ($microseconds > 999999) {
             $seconds++;
@@ -1476,8 +1565,8 @@ final class RejectedStore
 
     private static function isInsideDocumentRoot(string $directory): bool
     {
-        $docroot = $_SERVER['DOCUMENT_ROOT'] ?? '';
-        if (!\is_string($docroot) || trim($docroot) === '') {
+        $docroot = self::stringValue($_SERVER['DOCUMENT_ROOT'] ?? '');
+        if (trim($docroot) === '') {
             return false;
         }
 
@@ -1514,7 +1603,11 @@ final class RejectedStore
         $site = preg_replace('#^www\.#', '', $site) ?? $site;
         $slug = preg_replace('/[^a-z0-9._-]+/', '_', $site);
 
-        return $slug !== null && $slug !== '' ? $slug : 'default';
+        if ($slug === null || $slug === '' || trim($slug, '.') === '') {
+            return 'default';
+        }
+
+        return $slug;
     }
 
     private static function safeFileName(string $name): string
@@ -1531,16 +1624,17 @@ final class RejectedStore
     }
 
     /**
-     * @param  array<string, mixed> $fields
+     * @param  array<array-key, mixed> $fields
      * @return array<string, mixed>
      */
     private static function sanitizeFields(array $fields): array
     {
         $result = [];
 
+        /** @var mixed $value */
         foreach ($fields as $key => $value) {
-            $name = self::cleanString($key, self::MAX_FIELD_KEY_BYTES);
-            $result[$name] = self::sanitizeValue($value, 0);
+            $name = self::cleanString((string) $key, self::MAX_FIELD_KEY_BYTES);
+            $result = array_replace($result, [$name => self::sanitizeValue($value, 0)]);
         }
 
         return $result;
@@ -1563,9 +1657,10 @@ final class RejectedStore
         if (\is_array($value)) {
             $result = [];
 
+            /** @var mixed $item */
             foreach ($value as $key => $item) {
                 $name = \is_string($key) ? self::cleanString($key, self::MAX_FIELD_KEY_BYTES) : $key;
-                $result[$name] = self::sanitizeValue($item, $depth + 1);
+                $result = array_replace($result, [$name => self::sanitizeValue($item, $depth + 1)]);
             }
 
             return $result;
@@ -1577,7 +1672,7 @@ final class RejectedStore
     private static function cleanString(string $value, ?int $maxBytes = null): string
     {
         if (!mb_check_encoding($value, 'UTF-8')) {
-            $value = mb_convert_encoding($value, 'UTF-8', 'UTF-8');
+            $value = \strval(mb_convert_encoding($value, 'UTF-8', 'UTF-8'));
         }
 
         if ($maxBytes !== null && \strlen($value) > $maxBytes) {
@@ -1587,11 +1682,17 @@ final class RejectedStore
         return $value;
     }
 
+    private static function stringValue(mixed $value, string $default = ''): string
+    {
+        return \is_string($value) ? $value : $default;
+    }
+
     /**
      * @param array<mixed> $server
      */
     private static function serverString(array $server, string $key): string
     {
+        /** @var mixed $value */
         $value = $server[$key] ?? '';
 
         if (\is_array($value)) {
@@ -1623,8 +1724,12 @@ final class RejectedStore
      */
     private static function recordFields(array $record): array
     {
-        $payload = \is_array($record['payload'] ?? null) ? self::stringKeyed($record['payload']) : [];
-        $fields = \is_array($payload['fields'] ?? null) ? self::stringKeyed($payload['fields']) : [];
+        /** @var mixed $payloadData */
+        $payloadData = $record['payload'] ?? null;
+        $payload = \is_array($payloadData) ? self::stringKeyed($payloadData) : [];
+        /** @var mixed $fieldsData */
+        $fieldsData = $payload['fields'] ?? null;
+        $fields = \is_array($fieldsData) ? self::stringKeyed($fieldsData) : [];
 
         return $fields;
     }
@@ -1639,6 +1744,7 @@ final class RejectedStore
             return;
         }
 
+        /** @var mixed $item */
         foreach ($value as $key => $item) {
             $segment = \is_string($key) ? $key : (string) $key;
             $name = $prefix === '' ? $segment : $prefix . '.' . $segment;
@@ -1659,8 +1765,9 @@ final class RejectedStore
         if (\is_array($value)) {
             $result = [];
 
+            /** @var mixed $item */
             foreach ($value as $key => $item) {
-                $result[$key] = self::maskValue($item);
+                $result = array_replace($result, [$key => self::maskValue($item)]);
             }
 
             return $result;

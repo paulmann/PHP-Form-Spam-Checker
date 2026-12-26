@@ -6,6 +6,8 @@ namespace FormSpamChecker\Waf;
 
 use FormSpamChecker\Config;
 use FormSpamChecker\Support\TextNormalizer;
+use InvalidArgumentException;
+use Override;
 
 /**
  * Shared behaviour of the built-in rules: the enable switch, configurable
@@ -18,6 +20,7 @@ use FormSpamChecker\Support\TextNormalizer;
  */
 abstract class AbstractRule implements RuleInterface
 {
+    /** @var int */
     protected const int DEFAULT_SEVERITY = 80;
 
     protected const bool DEFAULT_HARD = true;
@@ -29,6 +32,7 @@ abstract class AbstractRule implements RuleInterface
     /**
      * Inspect the request unless the rule is disabled.
      */
+    #[Override]
     final public function inspect(WafRequest $request): ?WafFinding
     {
         if (!$this->enabled()) {
@@ -53,6 +57,7 @@ abstract class AbstractRule implements RuleInterface
      */
     final public function enabled(): bool
     {
+        /** @var mixed $raw */
         $raw = $this->config->get('waf.rules.' . $this->name());
 
         if (\is_array($raw)) {
@@ -73,9 +78,14 @@ abstract class AbstractRule implements RuleInterface
      */
     final protected function severity(): int
     {
+        /** @var mixed $value */
         $value = $this->option('severity', static::DEFAULT_SEVERITY);
 
-        return is_numeric($value) ? max(0, min(100, (int) $value)) : static::DEFAULT_SEVERITY;
+        if (\is_int($value) || \is_float($value) || (\is_string($value) && is_numeric($value))) {
+            return max(0, min(100, (int) $value));
+        }
+
+        return static::DEFAULT_SEVERITY;
     }
 
     /**
@@ -83,19 +93,28 @@ abstract class AbstractRule implements RuleInterface
      */
     final protected function hard(): bool
     {
+        /** @var mixed $value */
         $value = $this->option('hard', static::DEFAULT_HARD);
 
         if (\is_bool($value)) {
             return $value;
         }
 
-        return filter_var($value, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) ?? static::DEFAULT_HARD;
+        if (\is_scalar($value)) {
+            $parsed = filter_var($value, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE);
+            if (\is_bool($parsed)) {
+                return $parsed;
+            }
+        }
+
+        return \boolval(static::DEFAULT_HARD);
     }
 
     /**
      * Build a finding from the rule's identity and configured defaults.
      *
-     * @param array<string, mixed> $evidence
+     * @param  array<string, mixed>     $evidence
+     * @throws InvalidArgumentException
      */
     final protected function finding(
         string $reason,
@@ -123,6 +142,7 @@ abstract class AbstractRule implements RuleInterface
      */
     final protected function option(string $key, mixed $default): mixed
     {
+        /** @var mixed $raw */
         $raw = $this->config->get('waf.rules.' . $this->name());
 
         if (\is_array($raw) && \array_key_exists($key, $raw)) {
@@ -138,9 +158,11 @@ abstract class AbstractRule implements RuleInterface
      */
     final protected function patternList(string $key, array $default): array
     {
+        /** @var mixed $configured */
         $configured = $this->option($key, null);
         $patterns = \is_array($configured) ? self::strings($configured) : $default;
 
+        /** @var mixed $extra */
         $extra = $this->option('extra_' . $key, null);
         if (\is_array($extra)) {
             $patterns = [...$patterns, ...self::strings($extra)];
@@ -157,6 +179,7 @@ abstract class AbstractRule implements RuleInterface
      */
     final protected function listOption(string $key, array $default): array
     {
+        /** @var mixed $configured */
         $configured = $this->option($key, null);
 
         return \is_array($configured) ? self::strings($configured) : $default;
@@ -168,6 +191,7 @@ abstract class AbstractRule implements RuleInterface
     final protected function isAllowlisted(string $text): bool
     {
         foreach (['allowlist', 'allow_patterns'] as $key) {
+            /** @var mixed $patterns */
             $patterns = $this->option($key, null);
 
             if (!\is_array($patterns)) {
@@ -175,7 +199,7 @@ abstract class AbstractRule implements RuleInterface
             }
 
             foreach (self::strings($patterns) as $pattern) {
-                if (@preg_match($pattern, $text) === 1) {
+                if ($pattern !== '' && @preg_match($pattern, $text) === 1) {
                     return true;
                 }
             }
@@ -202,10 +226,12 @@ abstract class AbstractRule implements RuleInterface
             $values['uri'] = $request->uri;
         }
 
+        /** @var mixed $value */
         foreach ($request->query as $name => $value) {
             $this->flattenInto($values, 'query.' . $name, $value);
         }
 
+        /** @var mixed $value */
         foreach ($request->fields as $name => $value) {
             $this->flattenInto($values, 'field.' . $name, $value);
         }
@@ -248,7 +274,16 @@ abstract class AbstractRule implements RuleInterface
         }
 
         foreach ($this->decodedVariants($text) as $variant) {
+            $variant = TextNormalizer::normalise($variant);
+            if ($variant === '') {
+                continue;
+            }
+
             foreach ($patterns as $pattern) {
+                if ($pattern === '') {
+                    continue;
+                }
+
                 $result = @preg_match($pattern, $variant, $matches);
 
                 if ($result === false) {
@@ -281,11 +316,12 @@ abstract class AbstractRule implements RuleInterface
      */
     private function flattenInto(array &$target, string $prefix, mixed $value, int $depth = 0): void
     {
-        if ($depth > 8) {
+        if ($depth > 64) {
             return;
         }
 
         if (\is_array($value)) {
+            /** @var mixed $item */
             foreach ($value as $key => $item) {
                 $this->flattenInto($target, $prefix . '[' . (string) $key . ']', $item, $depth + 1);
             }
@@ -314,6 +350,7 @@ abstract class AbstractRule implements RuleInterface
     {
         $result = [];
 
+        /** @var mixed $value */
         foreach ($values as $value) {
             if (\is_string($value) && $value !== '') {
                 $result[] = $value;

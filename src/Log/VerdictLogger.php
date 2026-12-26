@@ -12,6 +12,7 @@ use FormSpamChecker\Data\Verdict;
  *
  * PII (IP, User-Agent, field samples) is stored only when `pii` is enabled; by
  * default the IP is pseudonymised and the fields are redacted.
+ * @psalm-api
  */
 final readonly class VerdictLogger
 {
@@ -61,10 +62,21 @@ final readonly class VerdictLogger
             return;
         }
 
-        $line = json_encode($record, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+        $created = !is_file($this->path);
+        if ($created) {
+            @touch($this->path);
+            @chmod($this->path, 0640);
+        }
 
-        @file_put_contents($this->path, $line, FILE_APPEND | LOCK_EX);
-        @chmod($this->path, 0640);
+        $line = json_encode(
+            $record,
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR,
+        ) . "\n";
+
+        $written = @file_put_contents($this->path, $line, FILE_APPEND | LOCK_EX);
+        if ($written === false) {
+            error_log(\sprintf('VerdictLogger: failed to append to %s', $this->path));
+        }
     }
 
     private function ip(string $ip): ?string

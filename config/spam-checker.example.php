@@ -6,8 +6,9 @@ declare(strict_types=1);
  * Example configuration — copy to config/spam-checker.php and edit.
  *
  * Every value is optional: the library ships safe defaults (see
- * FormSpamChecker\Config::defaults()). Values shown here are the defaults
- * unless marked otherwise.
+ * FormSpamChecker\Config::defaults()). This file is a practical starting point,
+ * so some values (storage paths, forms, keyword list) are examples that differ
+ * from the library defaults.
  */
 
 return [
@@ -43,13 +44,12 @@ return [
         'window' => 900,
     ],
 
-    // Keyword scoring. Add project-specific words here.
+    // Keyword scoring. `words` replaces the built-in dictionary as a whole
+    // (lists are not merged), so list every word you want active or omit it
+    // to keep the built-in defaults.
     'keywords' => [
         'enabled' => true,
-        'words' => [
-            'казино', 'ставки на спорт', 'заработок без вложений', 'криптовалюта',
-            'bitcoin', 'casino', 'betting', 'backlinks',
-        ],
+        // 'words' => ['казино', 'ставки на спорт', 'bitcoin', 'casino'],
     ],
 
     'links' => [
@@ -77,8 +77,8 @@ return [
         //
         // Per-field form (2.4+): any field, free text included, gets its own
         // rule; missing keys fall back to the global language.* settings.
-        // Fields listed in `exclude` (and in fields.exclude above) are never
-        // inspected by either signal. Field names ignore case and separators.
+        // Fields listed in `exclude` (and in the global `fields.exclude`) are
+        // never inspected by either signal. Field names ignore case and separators.
         // 'fields' => [
         //     'name' => ['require_cyrillic' => true, 'min_letters' => 2, 'missing_score' => 60],
         //     'message' => [

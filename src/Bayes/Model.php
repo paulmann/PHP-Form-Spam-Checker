@@ -12,14 +12,16 @@ use InvalidArgumentException;
  * The model is a plain value object, so it can be JSON-encoded and kept in any
  * `CacheInterface` implementation. Tokens with a zero count are never stored,
  * which keeps the persisted form compact.
+ * @psalm-api
  */
 final readonly class Model
 {
     public const VERSION = 1;
 
     /**
-     * @param array<string, int> $spamTokens token => count in spam documents
-     * @param array<string, int> $hamTokens  token => count in ham documents
+     * @param  array<string, int>       $spamTokens token => count in spam documents
+     * @param  array<string, int>       $hamTokens  token => count in ham documents
+     * @throws InvalidArgumentException
      */
     public function __construct(
         public array $spamTokens = [],
@@ -31,8 +33,24 @@ final readonly class Model
         if ($this->spamDocuments < 0 || $this->hamDocuments < 0) {
             throw new InvalidArgumentException('Document counts must not be negative.');
         }
+
+        foreach ([$this->spamTokens, $this->hamTokens] as $tokens) {
+            foreach ($tokens as $count) {
+                if (!self::isPositiveInt($count)) {
+                    throw new InvalidArgumentException('Token counts must be positive integers.');
+                }
+            }
+        }
     }
 
+    private static function isPositiveInt(mixed $value): bool
+    {
+        return \is_int($value) && $value >= 1;
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
     public static function empty(): self
     {
         return new self();
@@ -59,10 +77,10 @@ final readonly class Model
     public function vocabularySize(): int
     {
         $vocabulary = [];
-        foreach ($this->spamTokens as $token => $count) {
+        foreach (array_keys($this->spamTokens) as $token) {
             $vocabulary[$token] = true;
         }
-        foreach ($this->hamTokens as $token => $count) {
+        foreach (array_keys($this->hamTokens) as $token) {
             $vocabulary[$token] = true;
         }
 
@@ -100,7 +118,8 @@ final readonly class Model
      * Unknown future versions are rejected as well: silently reading a newer
      * format could corrupt training data.
      *
-     * @param array<mixed> $data
+     * @param  array<mixed>             $data
+     * @throws InvalidArgumentException
      */
     public static function fromArray(array $data): ?self
     {

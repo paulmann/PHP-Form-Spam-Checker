@@ -22,6 +22,12 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/autoload.php';
 
+if (defined('FORM_SPAM_CHECKER_GUARD_BOOTED')) {
+    return;
+}
+
+define('FORM_SPAM_CHECKER_GUARD_BOOTED', true);
+
 try {
     $waf = FormSpamChecker\Integration\WafGuard::boot();
 
@@ -32,4 +38,8 @@ try {
     error_log('[waf] bootstrap failed (fail open): ' . $exception->getMessage());
 }
 
-FormSpamChecker\Integration\FormGuard::boot()->run();
+try {
+    FormSpamChecker\Integration\FormGuard::boot()->run();
+} catch (\Throwable $exception) {
+    error_log('[spam-guard] guard failed (fail open): ' . $exception->getMessage());
+}

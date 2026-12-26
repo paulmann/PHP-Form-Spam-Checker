@@ -36,15 +36,15 @@ final class Patterns
             'gobuster', 'wfuzz', 'ffuf', 'nuclei', 'masscan', 'nmap', 'zgrab',
             'hydra', 'brutus', 'whatweb', 'joomscan', 'droopescan',
             // Crawlers and advertised bots
-            'spider', 'crawler', 'bot/', 'bot ', 'scanner', 'harvester', 'crawl',
-            'scrapy', 'mechanize', 'http://', 'compatible; ',
+            'spider', 'crawler', 'bot/', 'scanner', 'harvester', 'crawl',
+            'scrapy', 'mechanize', 'http://', 'compatible; googlebot',
         ];
     }
 
     /**
      * Strong SQL-injection signatures: anywhere in user input they are spam.
      *
-     * @return list<string>
+     * @return list<non-empty-string>
      */
     public static function sqlStrongPatterns(): array
     {
@@ -72,7 +72,7 @@ final class Patterns
     /**
      * Weak SQL signatures: suspicious only, because they occur in normal prose.
      *
-     * @return list<string>
+     * @return list<non-empty-string>
      */
     public static function sqlWeakPatterns(): array
     {
@@ -88,7 +88,7 @@ final class Patterns
     /**
      * Strong XSS signatures: executable markup and JavaScript URIs.
      *
-     * @return list<string>
+     * @return list<non-empty-string>
      */
     public static function xssStrongPatterns(): array
     {
@@ -98,8 +98,8 @@ final class Patterns
             '/<\s*object\b/i',
             '/<\s*embed\b/i',
             '/<\s*svg\b[^>]*+\bon\w+\s*=/i',
-            '/\bjavascript\s*:/i',
-            '/\bvbscript\s*:/i',
+            '/\bjavascript:/i',
+            '/\bvbscript:/i',
             '/\bon(?:error|load|click|mouseover|mouseout|focus|blur|submit|change|input|animationstart|toggle)\s*=/i',
             '/\bdocument\s*\.\s*(?:cookie|location|write|domain)\b/i',
             '/\bwindow\s*\.\s*location\b/i',
@@ -112,7 +112,7 @@ final class Patterns
     /**
      * Weak XSS signatures: encoded payloads and dangerous attributes.
      *
-     * @return list<string>
+     * @return list<non-empty-string>
      */
     public static function xssWeakPatterns(): array
     {
@@ -160,7 +160,7 @@ final class Patterns
     /**
      * Obfuscated link spellings ("hxxp://", "site [.] ru", "site (dot) ru").
      *
-     * @return list<string>
+     * @return list<non-empty-string>
      */
     public static function obfuscatedLinkPatterns(): array
     {

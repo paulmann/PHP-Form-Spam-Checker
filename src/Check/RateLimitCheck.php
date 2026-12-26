@@ -9,6 +9,8 @@ use FormSpamChecker\Data\CheckOutcome;
 use FormSpamChecker\Data\CheckStatus;
 use FormSpamChecker\Data\RequestData;
 use FormSpamChecker\Storage\StorageInterface;
+use InvalidArgumentException;
+use Override;
 
 /**
  * Durable per-IP rate limiting: counters survive worker restarts and are shared
@@ -21,11 +23,16 @@ final readonly class RateLimitCheck implements SpamCheckInterface
         private StorageInterface $storage,
     ) {}
 
+    #[Override]
     public function name(): string
     {
         return 'rate_limit';
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
+    #[Override]
     public function check(RequestData $data): CheckOutcome
     {
         if (!$this->config->bool('rate_limit.enabled', true)) {
@@ -54,7 +61,7 @@ final readonly class RateLimitCheck implements SpamCheckInterface
         return new CheckOutcome(
             $this->name(),
             CheckStatus::SPAM,
-            $this->config->int('rate_limit.score', 100),
+            max(1, min(100, $this->config->int('rate_limit.score', 100))),
             \sprintf('rate limit exceeded: %d requests in %d s window (max %d)', $count, $window, $max),
             ['count' => $count, 'max' => $max, 'window' => $window],
         );

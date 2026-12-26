@@ -5,7 +5,7 @@ declare(strict_types=1);
 /**
  * AbuseIPDB wiring example: configuration + checker + how to read the result.
  *
- * Run:  php examples/abuseipdb.php
+ * Run:  php examples/abuseipdb.php <ip>
  *       php examples/abuseipdb.php 203.0.113.10
  *
  * Without ABUSEIPDB_KEY (and without ext-curl) the check does not make a
@@ -27,9 +27,14 @@ use FormSpamChecker\SpamChecker;
 
 require dirname(__DIR__) . '/autoload.php';
 
-$ip = $argv[1] ?? '8.8.8.8';
+$ip = $argv[1] ?? '';
+if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
+    fwrite(STDERR, "Usage: php examples/abuseipdb.php <ip>\n");
+    exit(1);
+}
 
 $stateDir = sys_get_temp_dir() . '/php-form-spam-checker-abuseipdb';
+$apiKey = getenv('ABUSEIPDB_KEY') ?: '';
 
 $config = Config::fromArray([
     'thresholds' => [
@@ -42,7 +47,7 @@ $config = Config::fromArray([
     // ------------------------------------------------------------------
     'abuseipdb' => [
         'enabled' => true,
-        'api_key' => getenv('ABUSEIPDB_KEY') ?: '',
+        'api_key' => $apiKey,
         'threshold' => 90,       // abuseConfidenceScore >= 90 -> hard spam
         'cache_ttl' => 21600,    // 6 h per-IP cache; a burst costs one query
         'timeout' => 2.0,        // HTTP timeout, seconds
@@ -107,7 +112,7 @@ if ($abuse === null) {
     echo "reason:        {$abuse->reason}\n";
 }
 
-if (getenv('ABUSEIPDB_KEY') === '') {
+if ($apiKey === '') {
     echo "\nABUSEIPDB_KEY is not set: the check is disabled at runtime and no\n";
     echo "network request was made. Export the key to try a live lookup.\n";
 }

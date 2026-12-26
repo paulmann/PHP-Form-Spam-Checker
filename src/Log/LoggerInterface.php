@@ -9,6 +9,7 @@ namespace FormSpamChecker\Log;
  *
  * Deliberately small: the library only needs the levels it actually uses, and
  * a PSR-3 adapter is provided for applications that already have a logger.
+ * @psalm-api
  */
 interface LoggerInterface
 {

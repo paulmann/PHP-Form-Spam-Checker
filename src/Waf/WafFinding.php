@@ -28,15 +28,16 @@ final readonly class WafFinding
     public const string CODE_BODY_TOO_LARGE = 'body_too_large';
 
     /**
-     * @param int                  $severity 0..100; contributes to the score
-     * @param array<string, mixed> $evidence
-     * @param string               $location where the match was found
-     *                                       (`query.name`, `field.name`,
-     *                                       `header.user-agent`, `uri`, `ip`, ...)
-     * @param bool                 $escalate whether the finding is abuse and may
-     *                                       be reported to Fail2Ban / auto-ban
-     * @param string|null          $code     stable machine identifier for a
-     *                                       reject kind (`body_too_large`)
+     * @param  int                      $severity 0..100; contributes to the score
+     * @param  array<string, mixed>     $evidence
+     * @param  string                   $location where the match was found
+     *                                            (`query.name`, `field.name`,
+     *                                            `header.user-agent`, `uri`, `ip`, ...)
+     * @param  bool                     $escalate whether the finding is abuse and may
+     *                                            be reported to Fail2Ban / auto-ban
+     * @param  string|null              $code     stable machine identifier for a
+     *                                            reject kind (`body_too_large`)
+     * @throws InvalidArgumentException
      */
     public function __construct(
         public string $rule,
@@ -53,6 +54,13 @@ final readonly class WafFinding
                 'WAF finding severity must be between 0 and 100, %d given for rule "%s".',
                 $severity,
                 $rule,
+            ));
+        }
+
+        if ($code === self::CODE_BODY_TOO_LARGE && $escalate) {
+            throw new InvalidArgumentException(\sprintf(
+                'WAF finding "%s" must not escalate: an oversized body is a reject, not abuse.',
+                self::CODE_BODY_TOO_LARGE,
             ));
         }
     }

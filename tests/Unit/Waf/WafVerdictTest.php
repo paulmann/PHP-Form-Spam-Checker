@@ -70,21 +70,21 @@ final class WafVerdictTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
 
-        new WafVerdict(true, 101, [], WafVerdict::STATUS_BLOCKED);
+        self::assertInstanceOf(WafVerdict::class, new WafVerdict(true, 101, [], WafVerdict::STATUS_BLOCKED));
     }
 
     public function testUnknownStatusIsRejected(): void
     {
         $this->expectException(InvalidArgumentException::class);
 
-        new WafVerdict(false, 0, [], 'unknown');
+        self::assertInstanceOf(WafVerdict::class, new WafVerdict(false, 0, [], 'unknown'));
     }
 
     public function testFindingSeverityOutOfRangeIsRejected(): void
     {
         $this->expectException(InvalidArgumentException::class);
 
-        new WafFinding('xss', 101, true, 'too severe');
+        self::assertInstanceOf(WafFinding::class, new WafFinding('xss', 101, true, 'too severe'));
     }
 
     public function testEscalatesRequiresAnAbuseFinding(): void

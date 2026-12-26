@@ -207,8 +207,8 @@ off and choose the response deliberately:
 - **Aliases.** A config file that is not named after the host is found through
   `site` / `aliases` (2.4).
 
-Runnable example: [`examples/static-form/`](../examples/static-form/) — a static
-`index.html`, a handler and a site config; run
+Runnable example: [`examples/static-form/index.html`](../examples/static-form/index.html)
+— a static `index.html`, a handler and a site config in `examples/static-form/`; run
 `php -S 127.0.0.1:8080 -t examples/static-form`.
 
 ### Controller integration

@@ -3,10 +3,11 @@
 declare(strict_types=1);
 
 /**
- * Client example for the HTTP bridge (public/check.php).
+ * In-process example of the HTTP bridge's JSON contract.
  *
- * Useful when the form handler lives in another language: it POSTs the
- * submission as JSON and receives the verdict.
+ * This calls CheckEndpoint::process() directly, which is the same JSON
+ * contract served by public/check.php. A separate HTTP client POSTs the same
+ * JSON body to public/check.php with the X-Spam-Checker-Key header.
  */
 
 use FormSpamChecker\Config;
@@ -26,11 +27,16 @@ $payload = [
         'message' => 'Прошу перезвонить по поводу поверки прибора.',
     ],
     'context' => [
-        'ip' => '203.0.113.10',
         'userAgent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0',
         'page' => '/contacts/',
     ],
 ];
 
-$verdict = $endpoint->process($payload);
-echo json_encode($verdict, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT), PHP_EOL;
+// The peer address comes from the transport, not from the submitted payload.
+$server = ['REMOTE_ADDR' => '203.0.113.10'];
+$verdict = $endpoint->process($payload, $server);
+$json = json_encode(
+    $verdict,
+    JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT | JSON_INVALID_UTF8_SUBSTITUTE,
+);
+echo $json === false ? '{"status":"error","error":"result encoding failed"}' : $json, PHP_EOL;

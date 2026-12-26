@@ -10,6 +10,7 @@ use FormSpamChecker\Data\CheckOutcome;
 use FormSpamChecker\Data\CheckStatus;
 use FormSpamChecker\Data\RequestData;
 use FormSpamChecker\Data\Verdict;
+use InvalidArgumentException;
 use NoDiscard;
 use Throwable;
 
@@ -21,6 +22,7 @@ use Throwable;
  * which saves AbuseIPDB quota and DNS lookups. Any check that throws is
  * recorded as ERROR and the pipeline continues: a broken check never blocks a
  * form (fail open).
+ * @psalm-api
  */
 final readonly class SpamPipeline
 {
@@ -41,6 +43,9 @@ final readonly class SpamPipeline
         return new self($checks);
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
     public function process(RequestData $data, Config $config): Verdict
     {
         $outcomes = [];
@@ -52,7 +57,8 @@ final readonly class SpamPipeline
             try {
                 $outcome = $check->check($data);
             } catch (Throwable $exception) {
-                $outcome = CheckOutcome::error($check->name(), $exception->getMessage());
+                error_log(\sprintf('[spam-checker] check %s failed: %s', $check->name(), $exception->getMessage()));
+                $outcome = CheckOutcome::error($check->name(), $exception::class);
             }
 
             $outcomes[] = $outcome;
@@ -68,7 +74,7 @@ final readonly class SpamPipeline
         }
 
         if ($data->hasArrayFields()) {
-            $penalty = max(0, $config->int('fields.array_penalty', 10));
+            $penalty = min(100, max(0, $config->int('fields.array_penalty', 10)));
 
             if ($penalty > 0) {
                 $outcomes[] = CheckOutcome::suspicious('array_fields', $penalty, 'array-valued form field');
@@ -77,7 +83,7 @@ final readonly class SpamPipeline
         }
 
         if ($data->oversized) {
-            $penalty = max(0, $config->int('fields.oversized_penalty', 30));
+            $penalty = min(100, max(0, $config->int('fields.oversized_penalty', 30)));
 
             if ($penalty > 0) {
                 $outcomes[] = CheckOutcome::suspicious('request_size', $penalty, 'request body exceeds the inspection budget');

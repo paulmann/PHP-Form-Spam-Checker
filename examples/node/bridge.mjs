@@ -30,17 +30,32 @@ const config = process.env.SPAM_CONFIG || "";
 /**
  * Run one bridge and parse its JSON verdict.
  *
+ * The payload travels through STDIN, never argv: a command line is visible to
+ * other local users and a large payload overflows the per-argument limit.
+ *
  * @param {string} script
  * @param {string[]} args
+ * @param {string} payload
  * @returns {Promise<Record<string, unknown>>}
  */
-function runBridge(script, args) {
+function runBridge(script, args, payload) {
     return new Promise((resolve) => {
-        execFile(php, [script, ...args], { timeout: 5000, maxBuffer: 1048576 }, (error, stdout) => {
+        const child = execFile(php, [script, ...args], { timeout: 5000, maxBuffer: 1048576 }, (error, stdout, stderr) => {
             // A non-zero exit may still carry a valid verdict (exit 1/2 for
             // "suspicious"/"spam", exit 2 for a WAF block).
             if (error && !stdout) {
-                resolve({ status: "error", blocked: false, score: 0, reasons: [error.message] });
+                console.error("[spam-checker] checker process failed", {
+                    code: error.code ?? null,
+                    signal: error.signal ?? null,
+                    stderr: String(stderr || "").slice(0, 500),
+                });
+                resolve({
+                    status: "error",
+                    blocked: false,
+                    score: 0,
+                    reasons: ["checker process failed"],
+                    findings: [],
+                });
                 return;
             }
 
@@ -52,9 +67,14 @@ function runBridge(script, args) {
                     blocked: false,
                     score: 0,
                     reasons: ["invalid checker output"],
+                    findings: [],
                 });
             }
         });
+
+        // The child may exit before consuming all input; ignore the broken pipe.
+        child.stdin.on("error", () => {});
+        child.stdin.end(payload);
     });
 }
 
@@ -72,11 +92,10 @@ function runBridge(script, args) {
  */
 export function checkSpam(formId, fields, context = {}) {
     const payload = JSON.stringify({ form: formId, fields, context });
-    const base64 = Buffer.from(payload, "utf8").toString("base64");
-    const args = [`--form=${formId}`, `--base64=${base64}`];
+    const args = [`--form=${formId}`, "--stdin"];
     if (config !== "") args.push(`--config=${config}`);
 
-    return runBridge(spamCheck, args);
+    return runBridge(spamCheck, args, payload);
 }
 
 /**
@@ -94,13 +113,16 @@ export function checkSpam(formId, fields, context = {}) {
  *   headers?: Record<string, string>,
  *   cookies?: Record<string, string>,
  *   query?: Record<string, unknown>,
- *   body?: string,
+ *   body?: string | Buffer,
  *   fields?: Record<string, unknown>,
  *   form?: string
  * }} request
  * @returns {Promise<Record<string, unknown>>}
  */
 export function inspectRequest(request) {
+    const body = Buffer.isBuffer(request.body)
+        ? request.body.toString("utf8")
+        : (request.body == null ? "" : String(request.body));
     const payload = JSON.stringify({
         method: request.method || "GET",
         uri: request.uri || "/",
@@ -108,15 +130,14 @@ export function inspectRequest(request) {
         headers: request.headers || {},
         cookies: request.cookies || {},
         query: request.query || {},
-        body: request.body || "",
+        body,
         fields: request.fields || {},
         form: request.form || "default",
     });
-    const base64 = Buffer.from(payload, "utf8").toString("base64");
-    const args = [`--base64=${base64}`];
+    const args = ["--stdin"];
     if (config !== "") args.push(`--config=${config}`);
 
-    return runBridge(wafCheck, args);
+    return runBridge(wafCheck, args, payload);
 }
 
 /**

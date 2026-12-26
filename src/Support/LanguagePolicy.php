@@ -75,6 +75,7 @@ final class LanguagePolicy
         $globalRequire = self::boolValue($config, 'language.require_cyrillic', false, $warnings);
 
         $minLetters = 2;
+        /** @var mixed $minLettersRaw */
         $minLettersRaw = $config->get('language.min_letters', 2);
         if (\is_int($minLettersRaw) && $minLettersRaw >= 1) {
             $minLetters = $minLettersRaw;
@@ -89,6 +90,7 @@ final class LanguagePolicy
         }
 
         $missingScore = 40;
+        /** @var mixed $missingScoreRaw */
         $missingScoreRaw = $config->get('language.missing_score', 40);
         if (\is_int($missingScoreRaw) && $missingScoreRaw >= 0 && $missingScoreRaw <= 100) {
             $missingScore = $missingScoreRaw;
@@ -101,6 +103,7 @@ final class LanguagePolicy
         }
 
         $mixedScriptScore = 20;
+        /** @var mixed $mixedScoreRaw */
         $mixedScoreRaw = $config->get('language.mixed_script_score', 20);
         if (\is_int($mixedScoreRaw) && $mixedScoreRaw >= 1) {
             $mixedScriptScore = $mixedScoreRaw;
@@ -113,6 +116,7 @@ final class LanguagePolicy
         }
 
         $maxScore = 40;
+        /** @var mixed $maxScoreRaw */
         $maxScoreRaw = $config->get('language.max_score', 40);
         if (\is_int($maxScoreRaw) && $maxScoreRaw >= 1) {
             $maxScore = min(100, $maxScoreRaw);
@@ -130,12 +134,16 @@ final class LanguagePolicy
             );
         }
 
+        /** @var mixed $rawFields */
         $rawFields = $config->get('language.fields', []);
+        $fieldsConfigInvalid = false;
+
         if (!\is_array($rawFields)) {
             $warnings[] = \sprintf(
                 'language.fields must be a list of field names or a map of field => rules, %s given; field checks are disabled',
                 self::describe($rawFields),
             );
+            $fieldsConfigInvalid = true;
             $rawFields = [];
         }
 
@@ -144,7 +152,7 @@ final class LanguagePolicy
 
         if (!$fieldsIsMap) {
             /** @var list<mixed> $rawFields */
-            $names = $rawFields === [] ? self::DEFAULT_NAME_FIELDS : $rawFields;
+            $names = $rawFields === [] && !$fieldsConfigInvalid ? self::DEFAULT_NAME_FIELDS : $rawFields;
 
             foreach ($names as $item) {
                 if (!\is_string($item) || trim($item) === '') {
@@ -155,7 +163,16 @@ final class LanguagePolicy
                     continue;
                 }
 
-                $fields[FieldFilter::normalise($item)] = [
+                $normalisedField = FieldFilter::normalise($item);
+                if ($normalisedField === '') {
+                    $warnings[] = \sprintf(
+                        'language.fields entries must be non-empty field names, %s ignored',
+                        self::describe($item),
+                    );
+                    continue;
+                }
+
+                $fields[$normalisedField] = [
                     'require_cyrillic' => $globalRequire,
                     'min_letters' => $minLetters,
                     'missing_score' => $missingScore,
@@ -164,8 +181,18 @@ final class LanguagePolicy
                 ];
             }
         } else {
+            /** @var mixed $ruleRaw */
             foreach ($rawFields as $name => $ruleRaw) {
                 if (!\is_string($name) || trim($name) === '') {
+                    $warnings[] = \sprintf(
+                        'language.fields keys must be non-empty field names, %s ignored',
+                        self::describe($name),
+                    );
+                    continue;
+                }
+
+                $normalisedField = FieldFilter::normalise($name);
+                if ($normalisedField === '') {
                     $warnings[] = \sprintf(
                         'language.fields keys must be non-empty field names, %s ignored',
                         self::describe($name),
@@ -176,7 +203,7 @@ final class LanguagePolicy
                 $rule = self::parseRule($name, $ruleRaw, $globalRequire, $minLetters, $missingScore, $warnings);
 
                 if ($rule !== null) {
-                    $fields[FieldFilter::normalise($name)] = $rule;
+                    $fields[$normalisedField] = $rule;
                 }
             }
         }
@@ -193,6 +220,7 @@ final class LanguagePolicy
             $excluded[FieldFilter::normalise($name)] = true;
         }
 
+        /** @var mixed $languageExcludeRaw */
         $languageExcludeRaw = $config->get('language.exclude', []);
         if (!\is_array($languageExcludeRaw)) {
             $warnings[] = \sprintf(
@@ -202,6 +230,7 @@ final class LanguagePolicy
             $languageExcludeRaw = [];
         }
 
+        /** @var mixed $item */
         foreach ($languageExcludeRaw as $item) {
             if (!\is_string($item) || trim($item) === '') {
                 $warnings[] = \sprintf(
@@ -217,7 +246,7 @@ final class LanguagePolicy
         $mixedScript = self::mixedScript($config, $warnings);
 
         foreach ($warnings as $warning) {
-            $key = sha1($warning);
+            $key = hash('sha256', $warning);
             if (isset(self::$reported[$key])) {
                 continue;
             }
@@ -383,6 +412,7 @@ final class LanguagePolicy
         }
 
         if (\array_key_exists('min_letters', $ruleRaw)) {
+            /** @var mixed $value */
             $value = $ruleRaw['min_letters'];
             if (!\is_int($value) || $value < 1) {
                 $warnings[] = \sprintf(
@@ -398,6 +428,7 @@ final class LanguagePolicy
         }
 
         if (\array_key_exists('missing_score', $ruleRaw)) {
+            /** @var mixed $value */
             $value = $ruleRaw['missing_score'];
             if (!\is_int($value) || $value < 0 || $value > 100) {
                 $warnings[] = \sprintf(
@@ -413,6 +444,7 @@ final class LanguagePolicy
         }
 
         if (\array_key_exists('min_cyrillic_ratio', $ruleRaw) && $ruleRaw['min_cyrillic_ratio'] !== null) {
+            /** @var mixed $value */
             $value = $ruleRaw['min_cyrillic_ratio'];
             if ((\is_int($value) || \is_float($value)) && $value >= 0 && $value <= 1) {
                 $rule['min_cyrillic_ratio'] = (float) $value;
@@ -435,7 +467,13 @@ final class LanguagePolicy
     private static function fieldList(mixed $value, string $key, array &$warnings): array
     {
         if (\is_string($value)) {
-            return trim($value) === '' ? [] : [FieldFilter::normalise($value)];
+            if (trim($value) === '') {
+                return [];
+            }
+
+            $normalised = FieldFilter::normalise($value);
+
+            return $normalised === '' ? [] : [$normalised];
         }
 
         if (!\is_array($value)) {
@@ -451,7 +489,13 @@ final class LanguagePolicy
                 continue;
             }
 
-            $names[] = FieldFilter::normalise($item);
+            $normalised = FieldFilter::normalise($item);
+            if ($normalised === '') {
+                $warnings[] = \sprintf('%s entries must be non-empty field names, %s ignored', $key, self::describe($item));
+                continue;
+            }
+
+            $names[] = $normalised;
         }
 
         return array_values(array_unique($names));
@@ -462,6 +506,7 @@ final class LanguagePolicy
      */
     private static function boolValue(Config $config, string $path, bool $default, array &$warnings): bool
     {
+        /** @var mixed $raw */
         $raw = $config->get($path, $default);
 
         if (\is_bool($raw)) {

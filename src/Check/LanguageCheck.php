@@ -10,6 +10,8 @@ use FormSpamChecker\Data\RequestData;
 use FormSpamChecker\Support\FieldFilter;
 use FormSpamChecker\Support\LanguagePolicy;
 use FormSpamChecker\Support\TextNormalizer;
+use InvalidArgumentException;
+use Override;
 
 /**
  * Script analysis.
@@ -34,11 +36,16 @@ final readonly class LanguageCheck implements SpamCheckInterface
 {
     public function __construct(private Config $config) {}
 
+    #[Override]
     public function name(): string
     {
         return 'language';
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
+    #[Override]
     public function check(RequestData $data): CheckOutcome
     {
         if (!$this->config->bool('language.enabled', false)) {
@@ -72,11 +79,7 @@ final readonly class LanguageCheck implements SpamCheckInterface
             $lowRatio = [];
             $details = [];
 
-            foreach ($data->fields as $field => $value) {
-                if (!\is_string($value)) {
-                    continue;
-                }
-
+            foreach ($data->content() as $field => $value) {
                 $normalised = FieldFilter::normalise($field);
 
                 if (\in_array($normalised, $policy->excluded, true)) {
@@ -209,11 +212,7 @@ final readonly class LanguageCheck implements SpamCheckInterface
         $allWords = [];
         $fields = [];
 
-        foreach ($data->fields as $field => $value) {
-            if (!\is_string($value)) {
-                continue;
-            }
-
+        foreach ($data->content() as $field => $value) {
             $normalised = FieldFilter::normalise($field);
 
             if (isset($excluded[$normalised])) {

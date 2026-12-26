@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace FormSpamChecker\Dns;
 
 use FormSpamChecker\Cache\CacheInterface;
+use Override;
+use Throwable;
 
 /**
  * Caching decorator for any resolver.
@@ -23,6 +25,7 @@ final readonly class CachedResolver implements ResolverInterface
     /**
      * @return list<string>
      */
+    #[Override]
     public function txt(string $name): array
     {
         return $this->remember('txt', $name);
@@ -31,6 +34,7 @@ final readonly class CachedResolver implements ResolverInterface
     /**
      * @return list<string>
      */
+    #[Override]
     public function a(string $name): array
     {
         return $this->remember('a', $name);
@@ -39,6 +43,7 @@ final readonly class CachedResolver implements ResolverInterface
     /**
      * @return list<string>
      */
+    #[Override]
     public function mx(string $name): array
     {
         return $this->remember('mx', $name);
@@ -51,7 +56,13 @@ final readonly class CachedResolver implements ResolverInterface
     {
         $key = 'dns:' . $type . ':' . strtolower(rtrim($name, '.'));
 
-        $cached = $this->cache->get($key);
+        try {
+            /** @var mixed $cached */
+            $cached = $this->cache->get($key);
+        } catch (Throwable) {
+            $cached = null;
+        }
+
         if (\is_array($cached)) {
             return array_values(array_filter($cached, static fn(mixed $value): bool => \is_string($value)));
         }
@@ -63,7 +74,17 @@ final readonly class CachedResolver implements ResolverInterface
             default => [],
         };
 
-        $this->cache->set($key, $records, $this->ttl);
+        $ttl = max(1, $this->ttl);
+        if ($records === []) {
+            // Empty answers may be transient resolver failures: keep them briefly.
+            $ttl = min($ttl, 60);
+        }
+
+        try {
+            $this->cache->set($key, $records, $ttl);
+        } catch (Throwable) {
+            // A cache write failure must not discard a successful DNS lookup.
+        }
 
         return $records;
     }

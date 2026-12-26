@@ -34,6 +34,7 @@ use Throwable;
  *    error envelope.
  *  - The client IP for the rate limit is REMOTE_ADDR unless a trusted proxy is
  *    listed in `ip.trusted_proxies`.
+ * @psalm-api
  */
 final class CheckEndpoint
 {
@@ -81,8 +82,7 @@ final class CheckEndpoint
         $max = max(self::MIN_BODY_BYTES, $this->config->int('endpoint.max_body_bytes', 65536));
         $raw = file_get_contents('php://input', false, null, 0, $max + 1);
 
-        $methodValue = $_SERVER['REQUEST_METHOD'] ?? '';
-        $method = \is_string($methodValue) ? $methodValue : '';
+        $method = self::scalarString($_SERVER['REQUEST_METHOD'] ?? '');
 
         $response = $this->respond(
             $method,
@@ -138,6 +138,7 @@ final class CheckEndpoint
 
         if ($key !== '') {
             SecretStrength::warnOnce('endpoint.key', $key);
+            /** @var mixed $providedValue */
             $providedValue = $server['HTTP_X_SPAM_CHECKER_KEY'] ?? '';
             $provided = \is_string($providedValue) ? $providedValue : '';
 
@@ -169,10 +170,15 @@ final class CheckEndpoint
                 throw new InvalidArgumentException('body must be a JSON object');
             }
 
+            if ($rawPayload !== [] && array_is_list($rawPayload)) {
+                throw new InvalidArgumentException('body must be a JSON object');
+            }
+
             $payload = [];
+            /** @var mixed $payloadValue */
             foreach ($rawPayload as $payloadKey => $payloadValue) {
                 if (\is_string($payloadKey)) {
-                    $payload[$payloadKey] = $payloadValue;
+                    $payload = array_replace($payload, [$payloadKey => $payloadValue]);
                 }
             }
 
@@ -191,31 +197,36 @@ final class CheckEndpoint
     /**
      * Check a decoded payload. Kept public and free of I/O for testability.
      *
-     * @param  array<string, mixed> $payload
-     * @param  array<mixed>         $server  server array of the HTTP request, when called from respond()
+     * @param  array<string, mixed>     $payload
+     * @param  array<mixed>             $server  server array of the HTTP request, when called from respond()
+     * @throws InvalidArgumentException
      * @return array<string, mixed>
      */
     public function process(array $payload, array $server = []): array
     {
+        /** @var mixed $formValue */
         $formValue = $payload['form'] ?? null;
         $formId = \is_string($formValue) && preg_match('/^[A-Za-z0-9_.-]{1,64}$/', $formValue) === 1
             ? $formValue
             : 'default';
 
         $fields = [];
+        /** @var mixed $rawFields */
         $rawFields = $payload['fields'] ?? null;
         if (\is_array($rawFields)) {
+            /** @var mixed $value */
             foreach ($rawFields as $name => $value) {
                 if (\is_string($name)) {
-                    $fields[$name] = $value;
+                    $fields = array_replace($fields, [$name => $value]);
                 }
             }
         } else {
+            /** @var mixed $value */
             foreach ($payload as $key => $value) {
                 if (\in_array($key, ['form', 'context'], true)) {
                     continue;
                 }
-                $fields[$key] = $value;
+                $fields = array_replace($fields, [$key => $value]);
             }
         }
 
@@ -229,6 +240,7 @@ final class CheckEndpoint
 
         $headers = [];
         if (isset($context['headers']) && \is_array($context['headers'])) {
+            /** @var mixed $value */
             foreach ($context['headers'] as $name => $value) {
                 if (\count($headers) >= 50) {
                     break;
@@ -240,6 +252,7 @@ final class CheckEndpoint
             }
         }
 
+        /** @var mixed $userAgent */
         $userAgent = $context['userAgent'] ?? $context['user_agent'] ?? '';
         if (!\is_string($userAgent)) {
             $userAgent = '';
@@ -248,6 +261,7 @@ final class CheckEndpoint
             $headers['user-agent'] = $userAgent;
         }
 
+        /** @var mixed $referer */
         $referer = $context['referer'] ?? '';
         if (!\is_string($referer)) {
             $referer = '';
@@ -256,6 +270,7 @@ final class CheckEndpoint
             $headers['referer'] = $referer;
         }
 
+        /** @var mixed $contextIp */
         $contextIp = $context['ip'] ?? '';
         if (!\is_string($contextIp) || filter_var(trim($contextIp), FILTER_VALIDATE_IP) === false) {
             $contextIp = '';
@@ -270,16 +285,19 @@ final class CheckEndpoint
             $ip = $contextIp;
         }
 
+        /** @var mixed $method */
         $method = $context['method'] ?? 'POST';
         if (!\is_string($method) || $method === '') {
             $method = 'POST';
         }
 
+        /** @var mixed $uri */
         $uri = $context['page'] ?? $context['uri'] ?? '';
         if (!\is_string($uri)) {
             $uri = '';
         }
 
+        /** @var mixed $body */
         $body = $payload['body'] ?? '';
         if (!\is_string($body)) {
             $body = '';
@@ -326,13 +344,30 @@ final class CheckEndpoint
             return $response;
         }
 
+        /** @var mixed $check */
         foreach ($checks as $index => $check) {
-            if (!\is_array($check) || !\is_array($check['evidence'] ?? null)) {
+            if (!\is_array($check)) {
                 continue;
             }
 
-            unset($check['evidence']['match'], $check['evidence']['expected']);
-            $checks[$index] = $check;
+            /** @var mixed $evidence */
+            $evidence = $check['evidence'] ?? null;
+            if (!\is_array($evidence)) {
+                continue;
+            }
+
+            unset(
+                $evidence['match'],
+                $evidence['expected'],
+                $evidence['value'],
+                $evidence['mixed_words'],
+                $evidence['mixed_fields'],
+                $evidence['runs'],
+                $evidence['repeated_words'],
+                $evidence['fields'],
+                $evidence['autofill_field'],
+            );
+            $checks = array_replace($checks, [$index => array_replace($check, ['evidence' => $evidence])]);
         }
 
         $response['checks'] = $checks;
@@ -413,6 +448,11 @@ final class CheckEndpoint
 
         self::$logged[$key] = true;
         error_log($message);
+    }
+
+    private static function scalarString(mixed $value): string
+    {
+        return \is_scalar($value) ? (string) $value : '';
     }
 
     /**

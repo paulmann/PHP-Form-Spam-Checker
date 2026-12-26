@@ -7,6 +7,8 @@ namespace FormSpamChecker\Waf\Rules;
 use FormSpamChecker\Waf\AbstractRule;
 use FormSpamChecker\Waf\WafFinding;
 use FormSpamChecker\Waf\WafRequest;
+use InvalidArgumentException;
+use Override;
 
 /**
  * Transport-level sanity of an HTTP request.
@@ -41,16 +43,22 @@ final class ProtocolRule extends AbstractRule
     private const string HOST_PATTERN = '/^(?:[a-z0-9](?:[a-z0-9._-]{0,251}[a-z0-9])?|\[[0-9a-f:.]{2,45}\])'
         . '(?::\d{1,5})?$/i';
 
+    #[Override]
     public function name(): string
     {
         return 'protocol';
     }
 
+    #[Override]
     protected function defaultEnabled(): bool
     {
         return true;
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
+    #[Override]
     protected function check(WafRequest $request): ?WafFinding
     {
         $method = strtoupper($request->method);
@@ -114,12 +122,15 @@ final class ProtocolRule extends AbstractRule
             $allowed = $this->listOption('content_types', self::CONTENT_TYPES);
 
             if (!$this->contentTypeAllowed($contentType, $allowed)) {
+                $contentTypeHard = $this->boolOption('content_type_hard', false);
+
                 return $this->finding(
                     'Content-Type is not allowed for a request with a body',
                     'header.content-type',
                     ['content_type' => mb_substr($contentType, 0, 120)],
                     max(0, min(100, $this->intOption('content_type_severity', 40))),
-                    $this->boolOption('content_type_hard', false),
+                    $contentTypeHard,
+                    $contentTypeHard,
                 );
             }
         }
@@ -127,6 +138,9 @@ final class ProtocolRule extends AbstractRule
         return $this->checkHost($request);
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
     private function checkHost(WafRequest $request): ?WafFinding
     {
         $host = trim($request->header('host'));
@@ -138,6 +152,7 @@ final class ProtocolRule extends AbstractRule
                 [],
                 max(0, min(100, $this->intOption('host_severity', 25))),
                 false,
+                false,
             );
         }
 
@@ -145,12 +160,15 @@ final class ProtocolRule extends AbstractRule
             return null;
         }
 
+        $hostHard = $this->boolOption('host_hard', false);
+
         return $this->finding(
             'Host header is not a valid host name',
             'header.host',
             ['host' => mb_substr($host, 0, 120)],
             max(0, min(100, $this->intOption('host_severity', 50))),
-            $this->boolOption('host_hard', false),
+            $hostHard,
+            $hostHard,
         );
     }
 
@@ -182,6 +200,7 @@ final class ProtocolRule extends AbstractRule
 
     private function intOption(string $key, int $default): int
     {
+        /** @var mixed $value */
         $value = $this->option($key, $default);
 
         return is_numeric($value) ? (int) $value : $default;
@@ -189,12 +208,20 @@ final class ProtocolRule extends AbstractRule
 
     private function boolOption(string $key, bool $default): bool
     {
+        /** @var mixed $value */
         $value = $this->option($key, $default);
 
         if (\is_bool($value)) {
             return $value;
         }
 
-        return filter_var($value, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) ?? $default;
+        if (\is_scalar($value)) {
+            $parsed = filter_var($value, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE);
+            if (\is_bool($parsed)) {
+                return $parsed;
+            }
+        }
+
+        return $default;
     }
 }

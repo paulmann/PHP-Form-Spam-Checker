@@ -26,8 +26,8 @@ use FormSpamChecker\SpamChecker;
 
 require dirname(__DIR__) . '/autoload.php';
 
-// Demo secrets: use SPAM_CHECKER_SECRET (>= 16 chars) in a real application.
-$secret = 'demo-secret-change-me-0123456789';
+// Demo secret: SPAM_CHECKER_SECRET (>= 16 chars) wins when set.
+$secret = getenv('SPAM_CHECKER_SECRET') ?: 'demo-secret-change-me-0123456789';
 $stateDir = sys_get_temp_dir() . '/php-form-spam-checker-demo';
 
 $config = Config::fromArray([
@@ -74,7 +74,7 @@ $config = Config::fromArray([
     'log' => [
         'enabled' => true,
         'path' => $stateDir . '/verdicts.jsonl',
-        'pii' => true,
+        'pii' => false,
     ],
 ]);
 
@@ -85,14 +85,14 @@ $verdict = null;
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     // 2.0-native call: build the request snapshot and run the pipeline.
-    $request = RequestData::fromGlobals($_SERVER, $_POST, 'contact');
+    $request = RequestData::fromGlobals($_SERVER, $_POST, 'contact', $config);
     $verdict = $checker->checkRequest($request);
 
     if ($verdict->isSpam()) {
         http_response_code(400);
         echo '<!doctype html><meta charset="utf-8"><h1>Заявка отклонена</h1>';
         echo '<p>Форма посчитала сообщение спамом. Причина: '
-            . htmlspecialchars(implode('; ', $verdict->reasons()), ENT_QUOTES, 'UTF-8') . '</p>';
+            . htmlspecialchars(implode('; ', $verdict->reasons()), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</p>';
         echo '<p><a href="/">Вернуться</a></p>';
         exit;
     }
@@ -125,11 +125,11 @@ header('Content-Type: text/html; charset=utf-8');
 
 <?php if ($verdict !== null): ?>
     <div class="verdict <?= $verdict->isClean() ? 'clean' : '' ?>">
-        <strong>Вердикт:</strong> <?= htmlspecialchars($verdict->status->value, ENT_QUOTES, 'UTF-8') ?>
+        <strong>Вердикт:</strong> <?= htmlspecialchars($verdict->status->value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>
         (score <?= $verdict->score ?>)<br>
         <?php if ($verdict->reasons() !== []): ?>
             <strong>Причины:</strong>
-            <?= htmlspecialchars(implode('; ', $verdict->reasons()), ENT_QUOTES, 'UTF-8') ?>
+            <?= htmlspecialchars(implode('; ', $verdict->reasons()), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>
         <?php else: ?>
             Проверки не нашли признаков спама — заявка была бы принята.
         <?php endif; ?>
@@ -137,12 +137,12 @@ header('Content-Type: text/html; charset=utf-8');
         <strong>Все проверки конвейера:</strong>
         <ul class="checks">
             <?php foreach ($verdict->outcomes as $outcome): ?>
-                <li class="check-<?= htmlspecialchars($outcome->status->value, ENT_QUOTES, 'UTF-8') ?>">
-                    <code><?= htmlspecialchars($outcome->check, ENT_QUOTES, 'UTF-8') ?></code>
-                    — <?= htmlspecialchars($outcome->status->value, ENT_QUOTES, 'UTF-8') ?>
+                <li class="check-<?= htmlspecialchars($outcome->status->value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>">
+                    <code><?= htmlspecialchars($outcome->check, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></code>
+                    — <?= htmlspecialchars($outcome->status->value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>
                     (score <?= $outcome->score ?>)
                     <?php if ($outcome->reason !== ''): ?>
-                        <span class="muted"><?= htmlspecialchars($outcome->reason, ENT_QUOTES, 'UTF-8') ?></span>
+                        <span class="muted"><?= htmlspecialchars($outcome->reason, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></span>
                     <?php endif; ?>
                 </li>
             <?php endforeach; ?>
@@ -168,6 +168,6 @@ header('Content-Type: text/html; charset=utf-8');
 <p><small>Откройте исходный код страницы: <code>FormProtector::fields()</code>
 добавляет динамическую приманку (<code>_hp_…</code>), и, если включён
 <code>behavioral.js_challenge</code>, — поля JS-челленджа и inline-скрипт.
-Заявки пишутся в <code><?= htmlspecialchars($stateDir, ENT_QUOTES, 'UTF-8') ?>/verdicts.jsonl</code>.</small></p>
+Заявки пишутся в <code><?= htmlspecialchars($stateDir, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>/verdicts.jsonl</code>.</small></p>
 </body>
 </html>

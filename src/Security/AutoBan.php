@@ -24,6 +24,7 @@ use Throwable;
  *
  * The app-level ban is fail-open by design: storage failures must never take a
  * form down, and a missing key simply means "not banned".
+ * @psalm-api
  */
 final class AutoBan
 {
@@ -48,7 +49,13 @@ final class AutoBan
             return false;
         }
 
-        return $this->storage->get($this->banKey($ip)) !== null;
+        try {
+            return $this->storage->get($this->banKey($ip)) !== null;
+        } catch (Throwable $exception) {
+            error_log('[autoban] cannot read ban state: ' . $exception->getMessage());
+
+            return false;
+        }
     }
 
     /**
@@ -63,7 +70,13 @@ final class AutoBan
         $threshold = max(1, $this->config->int('autoban.threshold', 5));
         $window = max(60, $this->config->int('autoban.window', 3600));
 
-        $count = $this->storage->increment($this->abuseKey($ip), $window);
+        try {
+            $count = $this->storage->increment($this->abuseKey($ip), $window);
+        } catch (Throwable $exception) {
+            error_log('[autoban] cannot record abuse: ' . $exception->getMessage());
+
+            return false;
+        }
 
         if ($count < $threshold) {
             return false;
@@ -85,13 +98,18 @@ final class AutoBan
 
         $ttl = max(60, $this->config->int('autoban.ttl', 86400));
 
-        $this->storage->set($this->banKey($ip), (string) $this->now(), $ttl);
-        $this->storage->delete($this->abuseKey($ip));
+        try {
+            $this->storage->set($this->banKey($ip), (string) $this->now(), $ttl);
+            $this->storage->delete($this->abuseKey($ip));
+        } catch (Throwable $exception) {
+            error_log('[autoban] cannot persist ban: ' . $exception->getMessage());
+        }
 
         try {
             $this->fail2ban?->report($ip, $reason, $score, $formId);
-        } catch (Throwable) {
+        } catch (Throwable $exception) {
             // Fail2Ban is a helper, never a dependency.
+            error_log('[autoban] fail2ban report failed: ' . $exception->getMessage());
         }
     }
 
@@ -101,8 +119,12 @@ final class AutoBan
             return;
         }
 
-        $this->storage->delete($this->banKey($ip));
-        $this->storage->delete($this->abuseKey($ip));
+        try {
+            $this->storage->delete($this->banKey($ip));
+            $this->storage->delete($this->abuseKey($ip));
+        } catch (Throwable $exception) {
+            error_log('[autoban] cannot remove ban: ' . $exception->getMessage());
+        }
     }
 
     private function banKey(string $ip): string

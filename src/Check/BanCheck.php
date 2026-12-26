@@ -7,6 +7,8 @@ namespace FormSpamChecker\Check;
 use FormSpamChecker\Data\CheckOutcome;
 use FormSpamChecker\Data\RequestData;
 use FormSpamChecker\Security\AutoBan;
+use InvalidArgumentException;
+use Override;
 
 /**
  * First check in the pipeline: a banned IP is hard spam.
@@ -19,11 +21,16 @@ final readonly class BanCheck implements SpamCheckInterface
 {
     public function __construct(private AutoBan $autoBan) {}
 
+    #[Override]
     public function name(): string
     {
         return 'autoban';
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
+    #[Override]
     public function check(RequestData $data): CheckOutcome
     {
         if (!$this->autoBan->enabled()) {
@@ -43,8 +50,6 @@ final readonly class BanCheck implements SpamCheckInterface
         return CheckOutcome::spam(
             $this->name(),
             'client ip is banned by the auto-ban',
-            ['ip' => $ip],
-            100,
         );
     }
 }

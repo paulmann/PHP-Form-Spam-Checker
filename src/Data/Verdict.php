@@ -11,11 +11,13 @@ use InvalidArgumentException;
 /**
  * Final verdict for one submission: status, capped score and every executed
  * check outcome (so a decision can always be explained after the fact).
+ * @psalm-api
  */
 final readonly class Verdict
 {
     /**
-     * @param list<CheckOutcome> $outcomes
+     * @param  list<CheckOutcome>       $outcomes
+     * @throws InvalidArgumentException
      */
     public function __construct(
         public Status $status,
@@ -28,13 +30,16 @@ final readonly class Verdict
     }
 
     /**
-     * @param list<CheckOutcome> $outcomes
+     * @param  list<CheckOutcome>       $outcomes
+     * @throws InvalidArgumentException
+     * @throws InvalidArgumentException
+     * @throws InvalidArgumentException
      */
     public static function fromOutcomes(array $outcomes, Config $config, bool $hardSpam, int $rawScore): self
     {
         $spamThreshold = $config->int('thresholds.spam', 60);
         $suspiciousThreshold = $config->int('thresholds.suspicious', 30);
-        $score = min(100, $rawScore);
+        $score = max(0, min(100, $rawScore));
 
         if ($hardSpam || $score >= $spamThreshold) {
             return new self(Status::Spam, $hardSpam ? max($score, 1) : $score, $outcomes);
@@ -47,11 +52,17 @@ final readonly class Verdict
         return new self(Status::Clean, $score, $outcomes);
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
     public static function clean(): self
     {
         return new self(Status::Clean, 0);
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
     public static function spam(int $score = 100): self
     {
         return new self(Status::Spam, $score);
@@ -115,10 +126,12 @@ final readonly class Verdict
     }
 
     /**
-     * @param array<string, mixed> $data
+     * @param  array<string, mixed>     $data
+     * @throws InvalidArgumentException
      */
     public static function fromArray(array $data): self
     {
+        /** @var mixed $statusValue */
         $statusValue = $data['status'] ?? '';
         $status = \is_string($statusValue) ? Status::tryFrom($statusValue) : null;
 
@@ -126,41 +139,49 @@ final readonly class Verdict
             throw new InvalidArgumentException('Verdict array has an unknown status.');
         }
 
+        /** @var mixed $checks */
         $checks = $data['checks'] ?? [];
         if (!\is_array($checks)) {
             $checks = [];
         }
 
         $outcomes = [];
+        /** @var mixed $check */
         foreach ($checks as $check) {
             if (!\is_array($check)) {
                 continue;
             }
 
+            /** @var mixed $name */
             $name = $check['check'] ?? 'unknown';
             if (!\is_string($name)) {
                 $name = 'unknown';
             }
 
+            /** @var mixed $checkStatusValue */
             $checkStatusValue = $check['status'] ?? '';
             $checkStatus = \is_string($checkStatusValue) ? CheckStatus::tryFrom($checkStatusValue) : null;
 
+            /** @var mixed $checkScore */
             $checkScore = $check['score'] ?? 0;
             if (!\is_int($checkScore)) {
                 $checkScore = 0;
             }
 
+            /** @var mixed $reason */
             $reason = $check['reason'] ?? '';
             if (!\is_string($reason)) {
                 $reason = '';
             }
 
             $evidence = [];
+            /** @var mixed $rawEvidence */
             $rawEvidence = $check['evidence'] ?? [];
             if (\is_array($rawEvidence)) {
+                /** @var mixed $evidenceValue */
                 foreach ($rawEvidence as $evidenceKey => $evidenceValue) {
                     if (\is_string($evidenceKey)) {
-                        $evidence[$evidenceKey] = $evidenceValue;
+                        $evidence = array_merge($evidence, [$evidenceKey => $evidenceValue]);
                     }
                 }
             }
@@ -174,6 +195,7 @@ final readonly class Verdict
             );
         }
 
+        /** @var mixed $score */
         $score = $data['score'] ?? 0;
         if (!\is_int($score)) {
             $score = 0;

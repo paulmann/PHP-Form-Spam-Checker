@@ -64,7 +64,7 @@ final class FormTokenTest extends TestCase
     public function testShortSecretIsRejected(): void
     {
         $this->expectException(InvalidConfigException::class);
-        new FormToken('short');
+        self::assertInstanceOf(FormToken::class, new FormToken('short'));
     }
 
     public function testTwoTokensDiffer(): void

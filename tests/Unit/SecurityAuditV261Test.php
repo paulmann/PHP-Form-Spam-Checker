@@ -15,15 +15,16 @@ use FormSpamChecker\Integration\ReplayRequest;
 use FormSpamChecker\Integration\SiteConfig;
 use FormSpamChecker\Support\ClientIp;
 use FormSpamChecker\Support\Patterns;
+use FormSpamChecker\Tests\Support\TempDirTestCase;
 use FormSpamChecker\Tests\Unit\Cache\Fake\FakePsr16Cache;
+use FormSpamChecker\Token\FormToken;
 use FormSpamChecker\Waf\Rules\XssRule;
 use FormSpamChecker\Waf\WafRequest;
-use PHPUnit\Framework\TestCase;
 
 /**
  * Regressions for the 2026-12 external audit (H-1..H-6, M-1..M-10, P2/P3).
  */
-final class SecurityAuditV261Test extends TestCase
+final class SecurityAuditV261Test extends TempDirTestCase
 {
     public function testHostTraversalNeverLeavesTheConfigDirectory(): void
     {
@@ -77,10 +78,60 @@ final class SecurityAuditV261Test extends TestCase
         ], ['REMOTE_ADDR' => '203.0.113.10']);
 
         self::assertSame('contact', $response['form']);
-        self::assertSame('203.0.113.10', (new CheckEndpoint(new Config()))->process([
-            'fields' => [],
+
+        $secret = str_repeat('a', 32);
+        $timeEndpoint = new CheckEndpoint(new Config([
+            'storage' => ['driver' => 'memory'],
+            'endpoint' => ['require_key' => false, 'rate_limit' => ['enabled' => false]],
+            'time_trap' => ['enabled' => true, 'secret' => $secret, 'min_seconds' => 2],
+            'log' => ['enabled' => false],
+        ]));
+        $token = (new FormToken($secret))->issue('default', time() - 10);
+        $timeResponse = $timeEndpoint->process([
+            'fields' => ['message' => 'hello', '_fs_ts' => $token],
+            'context' => ['now' => time() - 200],
+        ], ['REMOTE_ADDR' => '203.0.113.10']);
+        self::assertSame('ham', $this->outcome($timeResponse, 'time_trap')['status'] ?? null, 'server time is used, not context.now');
+
+        $ipEndpoint = new CheckEndpoint(new Config([
+            'storage' => ['driver' => 'file', 'path' => $this->tempDir() . '/data'],
+            'cache' => ['driver' => 'memory'],
+            'endpoint' => ['require_key' => false, 'rate_limit' => ['enabled' => false]],
+            'rate_limit' => ['enabled' => true, 'max' => 1, 'window' => 60],
+            'log' => ['enabled' => false],
+        ]));
+        $first = $ipEndpoint->process([
+            'fields' => ['message' => 'hello'],
             'context' => ['ip' => '203.0.113.250'],
-        ], ['REMOTE_ADDR' => '203.0.113.11'])['form'] === 'default' ? '203.0.113.10' : '203.0.113.10');
+        ], ['REMOTE_ADDR' => '203.0.113.10']);
+        self::assertSame('ham', $this->outcome($first, 'rate_limit')['status'] ?? null);
+
+        $second = $ipEndpoint->process([
+            'fields' => ['message' => 'hello'],
+            'context' => ['ip' => '203.0.113.251'],
+        ], ['REMOTE_ADDR' => '203.0.113.10']);
+        self::assertSame('spam', $this->outcome($second, 'rate_limit')['status'] ?? null, 'transport IP is used, not context.ip');
+    }
+
+    /**
+     * @param  array<string, mixed>      $response
+     * @return array<string, mixed>|null
+     */
+    private function outcome(array $response, string $check): ?array
+    {
+        $checks = $response['checks'] ?? null;
+        if (!\is_array($checks)) {
+            return null;
+        }
+
+        foreach ($checks as $outcome) {
+            if (\is_array($outcome) && ($outcome['check'] ?? null) === $check) {
+                /** @var array<string, mixed> $outcome */
+                return $outcome;
+            }
+        }
+
+        return null;
     }
 
     public function testReplayTargetUsesCanonicalHostNotClientHost(): void

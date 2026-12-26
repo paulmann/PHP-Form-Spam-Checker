@@ -22,6 +22,7 @@ starts in `monitor` mode; switching to `block` is a deliberate, reviewed step.
 - [Logging](#logging)
 - [Performance](#performance)
 - [CLI bridge for non-PHP back ends](#cli-bridge-for-non-php-back-ends)
+- [2.6.1 hardening](#261-hardening)
 - [Limits and non-goals](#limits-and-non-goals)
 - [See also](#see-also)
 - [Fail2Ban](#fail2ban)

@@ -13,7 +13,8 @@ use InvalidArgumentException;
 final readonly class CheckOutcome
 {
     /**
-     * @param array<string, mixed> $evidence
+     * @param  array<string, mixed>     $evidence
+     * @throws InvalidArgumentException
      */
     public function __construct(
         public string $check,
@@ -32,7 +33,8 @@ final readonly class CheckOutcome
     }
 
     /**
-     * @param array<string, mixed> $evidence
+     * @param  array<string, mixed>     $evidence
+     * @throws InvalidArgumentException
      */
     public static function ham(string $check, string $reason = '', array $evidence = []): self
     {
@@ -42,29 +44,35 @@ final readonly class CheckOutcome
     /**
      * A suspicion signal: HAM status with a positive score.
      *
-     * @param array<string, mixed> $evidence
+     * @param  array<string, mixed>     $evidence
+     * @throws InvalidArgumentException
      */
     public static function suspicious(string $check, int $score, string $reason, array $evidence = []): self
     {
-        return new self($check, CheckStatus::HAM, max(1, $score), $reason, $evidence);
+        return new self($check, CheckStatus::HAM, min(100, max(1, $score)), $reason, $evidence);
     }
 
     /**
-     * @param array<string, mixed> $evidence
+     * @param  array<string, mixed>     $evidence
+     * @throws InvalidArgumentException
      */
     public static function spam(string $check, string $reason, array $evidence = [], int $score = 100): self
     {
-        return new self($check, CheckStatus::SPAM, max(1, $score), $reason, $evidence);
+        return new self($check, CheckStatus::SPAM, min(100, max(1, $score)), $reason, $evidence);
     }
 
     /**
-     * @param array<string, mixed> $evidence
+     * @param  array<string, mixed>     $evidence
+     * @throws InvalidArgumentException
      */
     public static function uncertain(string $check, string $reason, array $evidence = []): self
     {
         return new self($check, CheckStatus::UNCERTAIN, 0, $reason, $evidence);
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
     public static function error(string $check, string $reason): self
     {
         return new self($check, CheckStatus::ERROR, 0, 'check error (fail open): ' . $reason);

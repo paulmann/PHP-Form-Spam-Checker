@@ -119,27 +119,27 @@ final class UnicodeTokenizerTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
 
-        new UnicodeTokenizer(minLength: 0);
+        self::assertInstanceOf(UnicodeTokenizer::class, new UnicodeTokenizer(minLength: 0));
     }
 
     public function testRejectsInvalidDocumentCap(): void
     {
         $this->expectException(InvalidArgumentException::class);
 
-        new UnicodeTokenizer(maxWordsPerDocument: 0);
+        self::assertInstanceOf(UnicodeTokenizer::class, new UnicodeTokenizer(maxWordsPerDocument: 0));
     }
 
     public function testRejectsInvalidCountCap(): void
     {
         $this->expectException(InvalidArgumentException::class);
 
-        new UnicodeTokenizer(maxCountPerToken: 0);
+        self::assertInstanceOf(UnicodeTokenizer::class, new UnicodeTokenizer(maxCountPerToken: 0));
     }
 
     public function testRejectsInvalidTextCap(): void
     {
         $this->expectException(InvalidArgumentException::class);
 
-        new UnicodeTokenizer(maxTextLength: 0);
+        self::assertInstanceOf(UnicodeTokenizer::class, new UnicodeTokenizer(maxTextLength: 0));
     }
 }

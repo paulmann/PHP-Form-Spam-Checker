@@ -21,7 +21,7 @@ upgrades.
 - [Fail2Ban and auto-ban (2.1)](#fail2ban-and-auto-ban-21)
 - [Language rules (`language.*`)](#language-rules-language)
 - [Honeypot, traps and autofill (2.5.0)](#honeypot-traps-and-autofill-250)
-- [Client IP and trusted proxies (2.6.0)](#client-ip-and-trusted-proxies-260)
+- [Client IP and trusted proxies (2.6.0, hardened in 2.6.1)](#client-ip-and-trusted-proxies-260-hardened-in-261)
 - [HTTP endpoint security (2.6.0)](#http-endpoint-security-260)
 - [Security defaults (2.6.1)](#security-defaults-261)
 - [Registry of rejected forms (2.2)](#registry-of-rejected-forms-22)

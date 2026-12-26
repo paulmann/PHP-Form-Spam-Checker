@@ -9,6 +9,8 @@ use FormSpamChecker\Storage\StorageInterface;
 use FormSpamChecker\Waf\AbstractRule;
 use FormSpamChecker\Waf\WafFinding;
 use FormSpamChecker\Waf\WafRequest;
+use InvalidArgumentException;
+use Override;
 
 /**
  * Optional per-IP request-rate limit.
@@ -32,16 +34,22 @@ final class RateLimitRule extends AbstractRule
         parent::__construct($config);
     }
 
+    #[Override]
     public function name(): string
     {
         return 'rate_limit';
     }
 
+    #[Override]
     protected function defaultEnabled(): bool
     {
         return false;
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
+    #[Override]
     protected function check(WafRequest $request): ?WafFinding
     {
         $storage = $this->storage;
@@ -76,6 +84,7 @@ final class RateLimitRule extends AbstractRule
 
     private function intOption(string $key, int $default): int
     {
+        /** @var mixed $value */
         $value = $this->option($key, $default);
 
         return is_numeric($value) ? (int) $value : $default;

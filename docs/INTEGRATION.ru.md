@@ -200,8 +200,8 @@ guard её всё равно защищает — выключите прове�
 - **Псевдонимы.** Конфиг, названный не по хосту, находится через `site` /
   `aliases` (2.4).
 
-Рабочий пример: [`examples/static-form/`](../examples/static-form/) — статический
-`index.html`, обработчик и конфиг сайта; запуск
+Рабочий пример: [`examples/static-form/index.html`](../examples/static-form/index.html)
+— статический `index.html`, обработчик и конфиг сайта в `examples/static-form/`; запуск
 `php -S 127.0.0.1:8080 -t examples/static-form`.
 
 ### Интеграция в контроллер
